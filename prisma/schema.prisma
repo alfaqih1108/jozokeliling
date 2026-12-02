@@ -1,0 +1,218 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id                     String   @id @default(cuid())
+  code                   String   @unique
+  name                   String
+  description            String?
+  permissions            String   @default("[]")
+  requiredIdentityFields String   @default("[\"fullName\",\"phone\"]")
+  isSystemRole           Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  users                  User[]
+}
+
+model User {
+  id                 String          @id @default(cuid())
+  username           String          @unique
+  passwordHash       String
+  fullName           String
+  nik                String?
+  phone              String?
+  address            String?
+  joinDate           DateTime?
+  roleId             String
+  role               Role            @relation(fields: [roleId], references: [id])
+  status             String          @default("ACTIVE") // ACTIVE, SUSPENDED, INACTIVE
+  mustChangePassword Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  driverProfile      DriverProfile?
+  shifts             Shift[]
+  locationLogs       LocationLog[]
+  auditLogs          AuditLog[]
+}
+
+model Cart {
+  id            String           @id @default(cuid())
+  cartCode      String           @unique // e.g., GRB-001
+  cartName      String
+  plateOrSerial String?
+  gpsDeviceId   String?          @unique
+  condition     String           @default("READY") // READY, IN_USE, MAINTENANCE
+  notes         String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  driverProfile DriverProfile?
+  shifts        Shift[]
+  locationLogs  LocationLog[]
+  dailyStocks   CartDailyStock[]
+}
+
+model QrisProfile {
+  id                String          @id @default(cuid())
+  label             String          @unique // e.g., QRIS-JOZO-01
+  merchantName      String
+  nmid              String?
+  qrisStaticPayload String?
+  qrisImageUrl      String?
+  mode              String          @default("EMVCO_PAYLOAD") // EMVCO_PAYLOAD, IMAGE_STATIC
+  isActive          Boolean         @default(true)
+  lastEditedByName  String?
+  lastEditedAt      DateTime?
+  lastEditNote      String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  driverProfile     DriverProfile?
+  orders            Order[]
+}
+
+model DriverProfile {
+  id            String       @id @default(cuid())
+  userId        String       @unique
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  driverCode    String       @unique // Auto-generated e.g., JLG-DRV-001
+  cartId        String?      @unique
+  cart          Cart?        @relation(fields: [cartId], references: [id])
+  qrisProfileId String?      @unique // 1 Driver = 1 QRIS unik
+  qrisProfile   QrisProfile? @relation(fields: [qrisProfileId], references: [id])
+  assignedArea  String?
+  dailyTarget   Int          @default(500000)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  orders        Order[]
+}
+
+model Product {
+  id           String           @id @default(cuid())
+  name         String
+  category     String
+  description  String?
+  price        Int
+  imageUrl     String
+  variantsJson String           @default("{\"temps\":[\"Ice\",\"Hot\"],\"sugars\":[\"Normal\",\"Less Sugar\"]}")
+  isAvailable  Boolean          @default(true)
+  sortOrder    Int              @default(0)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  orderItems   OrderItem[]
+  dailyStocks  CartDailyStock[]
+}
+
+model CartDailyStock {
+  id           String   @id @default(cuid())
+  stockDate    String   // YYYY-MM-DD operational date (WIB)
+  cartId       String
+  cart         Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantKey   String   @default("ALL") // e.g. "Ice", "Hot", "Normal", "Hangat", or "ALL"
+  initialQty   Int      @default(0)
+  remainingQty Int      @default(0)
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([stockDate, cartId, productId, variantKey])
+  @@index([stockDate, cartId])
+}
+
+model Shift {
+  id                  String        @id @default(cuid())
+  driverUserId        String
+  driverUser          User          @relation(fields: [driverUserId], references: [id])
+  cartId              String?
+  cart                Cart?         @relation(fields: [cartId], references: [id])
+  startedAt           DateTime      @default(now())
+  endedAt             DateTime?
+  openingCash         Int           @default(0)
+  closingCashReported Int?
+  notes               String?
+  status              String        @default("OPEN") // OPEN, CLOSED
+  orders              Order[]
+  locationLogs        LocationLog[]
+}
+
+model Order {
+  id                 String        @id @default(cuid())
+  orderNumber        String        @unique
+  shiftId            String
+  shift              Shift         @relation(fields: [shiftId], references: [id])
+  driverProfileId    String
+  driverProfile      DriverProfile @relation(fields: [driverProfileId], references: [id])
+  qrisProfileId      String?
+  qrisProfile        QrisProfile?  @relation(fields: [qrisProfileId], references: [id])
+  subtotal           Int
+  discount           Int           @default(0)
+  totalAmount        Int
+  paymentMethod      String        // QRIS, CASH
+  paymentStatus      String        @default("PENDING") // PENDING, PAID, CANCELLED
+  dynamicQrisPayload String?
+  cashReceived       Int?
+  cashChange         Int?
+  orderLat           Float?
+  orderLng           Float?
+  paidAt             DateTime?
+  createdAt          DateTime      @default(now())
+  items              OrderItem[]
+}
+
+model OrderItem {
+  id                  String  @id @default(cuid())
+  orderId             String
+  order               Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId           String
+  product             Product @relation(fields: [productId], references: [id])
+  productNameSnapshot String
+  variantNotes        String?
+  quantity            Int
+  unitPrice           Int
+  lineTotal           Int
+}
+
+model LocationLog {
+  id             String   @id @default(cuid())
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id])
+  cartId         String
+  cart           Cart     @relation(fields: [cartId], references: [id])
+  shiftId        String?
+  shift          Shift?   @relation(fields: [shiftId], references: [id])
+  source         String   @default("WEB_POS") // WEB_POS, HARDWARE_GPS
+  latitude       Float
+  longitude      Float
+  accuracyMeters Float?
+  speedMps       Float?
+  recordedAt     DateTime @default(now())
+
+  @@index([cartId, recordedAt])
+  @@index([userId, recordedAt])
+}
+
+model CaptchaChallenge {
+  id         String   @id @default(cuid())
+  answerHash String
+  expiresAt  DateTime
+  used       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actorUser   User?    @relation(fields: [actorUserId], references: [id])
+  action      String
+  targetType  String?
+  targetId    String?
+  details     String?
+  createdAt   DateTime @default(now())
+}

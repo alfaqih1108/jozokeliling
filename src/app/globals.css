@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #0f293a;
+  --jozo-navy: #163f5b;
+  --jozo-red: #c22026;
+  --jozo-cream: #f7f4ed;
+  --jozo-muted: #64748b;
+  --jozo-border: #e2e8f0;
+  --font-jakarta: "Plus Jakarta Sans", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono-stack: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-jozo-navy: #163f5b;
+  --color-jozo-red: #c22026;
+  --color-jozo-cream: #f7f4ed;
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-mono-stack);
+}
+
+html,
+body {
+  background-color: #ffffff;
+  color: #0f293a;
+  font-family: var(--font-jakarta);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Subtle editorial grid inspired by JOZO COFFEE ROASTER brand poster */
+.jozo-grid-bg {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(to right, rgba(22, 63, 91, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 63, 91, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+/* Touch-friendly button interaction feedback for mobile & tablet */
+button,
+[role="button"] {
+  touch-action: manipulation;
+}

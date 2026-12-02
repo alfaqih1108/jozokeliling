@@ -1,0 +1,16 @@
+{
+  "name": "JOZO COFFEE ROASTER — Sistem JOLING",
+  "short_name": "JOZO JOLING",
+  "description": "Sistem Operasional Kopi Keliling, POS QRIS Driver, HRD & Sales Dashboard",
+  "start_url": "/login",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#163f5b",
+  "icons": [
+    {
+      "src": "/brand/jozo-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}
