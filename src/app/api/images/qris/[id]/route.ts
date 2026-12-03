@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 function decodeDataUrl(dataUrl: string): { buffer: Buffer; contentType: string } | null {
-  const match = /^data:([^;,]+)(?:;charset=[^;,]+)?(;base64)?,(.*)$/s.exec(dataUrl);
-  if (!match) return null;
-  const contentType = match[1] || "image/webp";
-  const isBase64 = Boolean(match[2]);
-  const rawData = match[3] || "";
+  if (!dataUrl.startsWith("data:")) return null;
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx === -1) return null;
+  const header = dataUrl.slice(5, commaIdx);
+  const rawData = dataUrl.slice(commaIdx + 1);
+  const isBase64 = header.includes(";base64");
+  const contentType = header.split(";")[0] || "image/webp";
   const buffer = isBase64
     ? Buffer.from(rawData, "base64")
     : Buffer.from(decodeURIComponent(rawData), "utf-8");
