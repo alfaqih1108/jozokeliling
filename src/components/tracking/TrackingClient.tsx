@@ -75,10 +75,19 @@ export function TrackingClient() {
         });
     };
     run();
-    const interval = setInterval(run, 20000);
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        run();
+      }
+    }, 30000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") run();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       active = false;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [fetchTrackingData, selectedCartId]);
 

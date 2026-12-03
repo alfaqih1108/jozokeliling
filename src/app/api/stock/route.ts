@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { listProductsLean } from "@/lib/product-query";
 import { requireAuth, requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS, hasPermission } from "@/lib/permissions";
 import { getOperationalDateWib, parseVariants } from "@/lib/format";
@@ -44,9 +45,7 @@ export async function GET(request: Request) {
             },
           },
         }),
-    prisma.product.findMany({
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
+    listProductsLean(),
     prisma.cartDailyStock.findMany({
       where: {
         stockDate,
@@ -85,6 +84,7 @@ export async function POST(request: Request) {
       }
       const products = await prisma.product.findMany({
         where: { isAvailable: true },
+        select: { id: true, variantsJson: true },
       });
 
       await prisma.$transaction(async (tx) => {

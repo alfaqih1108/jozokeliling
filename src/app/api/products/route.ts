@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { listProductsLean, toPublicProductImageUrl } from "@/lib/product-query";
 import { requireAuth, requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
 
@@ -9,9 +10,7 @@ export async function GET() {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
 
-  const products = await prisma.product.findMany({
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-  });
+  const products = await listProductsLean();
 
   return NextResponse.json({ products });
 }
@@ -56,7 +55,19 @@ export async function POST(request: Request) {
       },
     });
 
-    return NextResponse.json({ product: created }, { status: 201 });
+    return NextResponse.json(
+      {
+        product: {
+          ...created,
+          imageUrl: toPublicProductImageUrl(
+            created.id,
+            created.imageUrl,
+            created.updatedAt
+          ),
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Create product error:", err);
     return NextResponse.json(

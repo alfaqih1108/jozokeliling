@@ -1,12 +1,16 @@
 import { AppShell } from "@/components/AppShell";
 import { ProductsClient } from "@/components/admin/ProductsClient";
+import { listProductsLean } from "@/lib/product-query";
 import { PERMISSIONS } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/server-guards";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminProductsPage() {
-  const session = await requirePagePermission(PERMISSIONS.PRODUCTS_MANAGE);
+  const [session, initialProducts] = await Promise.all([
+    requirePagePermission(PERMISSIONS.PRODUCTS_MANAGE),
+    listProductsLean(),
+  ]);
 
   return (
     <AppShell
@@ -14,7 +18,7 @@ export default async function AdminProductsPage() {
       title="Manajemen Menu, Gambar & Harga Kopi"
       subtitle="Foto dan harga di sini akan langsung tampil pada aplikasi pemesanan Penjual/Driver."
     >
-      <ProductsClient />
+      <ProductsClient initialProducts={initialProducts} />
     </AppShell>
   );
 }

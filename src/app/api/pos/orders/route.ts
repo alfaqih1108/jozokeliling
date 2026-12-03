@@ -88,6 +88,7 @@ export async function POST(request: Request) {
     const productIds = [...new Set(rawItems.map((i) => i.productId))];
     const dbProducts = await prisma.product.findMany({
       where: { id: { in: productIds } },
+      select: { id: true, name: true, price: true, isAvailable: true },
     });
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
 

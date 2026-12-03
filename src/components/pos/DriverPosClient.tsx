@@ -93,19 +93,36 @@ interface ActiveQrisPayment {
   qrDataUrl: string;
 }
 
+export interface InitialPosBundle {
+  products: ProductItem[];
+  shift: ShiftSummary | null;
+  orders: PosOrderRow[];
+  stocks: StockRecord[];
+}
+
 export function DriverPosClient({
   session,
+  initialBundle,
 }: {
   session: AuthenticatedSession;
+  initialBundle?: InitialPosBundle;
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"ORDER" | "HISTORY">("ORDER");
 
-  const [products, setProducts] = useState<ProductItem[]>([]);
-  const [stocks, setStocks] = useState<StockRecord[]>([]);
-  const [shift, setShift] = useState<ShiftSummary | null>(null);
-  const [orders, setOrders] = useState<PosOrderRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [products, setProducts] = useState<ProductItem[]>(
+    initialBundle?.products ?? []
+  );
+  const [stocks, setStocks] = useState<StockRecord[]>(
+    initialBundle?.stocks ?? []
+  );
+  const [shift, setShift] = useState<ShiftSummary | null>(
+    initialBundle?.shift ?? null
+  );
+  const [orders, setOrders] = useState<PosOrderRow[]>(
+    initialBundle?.orders ?? []
+  );
+  const [loading, setLoading] = useState(!initialBundle);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -187,6 +204,7 @@ export function DriverPosClient({
   }, [fetchPosBundle]);
 
   useEffect(() => {
+    if (initialBundle) return;
     let active = true;
     fetchPosBundle()
       .then((bundle) => {
@@ -202,14 +220,14 @@ export function DriverPosClient({
     return () => {
       active = false;
     };
-  }, [fetchPosBundle]);
+  }, [fetchPosBundle, initialBundle]);
 
   // Send periodic GPS ping while Shift is OPEN
   const sendGpsPing = useCallback(
     async (lat: number, lng: number, accuracy?: number, speed?: number | null) => {
       if (!shift || shift.status !== "OPEN") return;
       const now = Date.now();
-      if (now - lastPingAtRef.current < 15000) return;
+      if (now - lastPingAtRef.current < 30000) return;
       lastPingAtRef.current = now;
       try {
         await fetch("/api/tracking/ping", {

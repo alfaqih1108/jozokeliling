@@ -18,55 +18,107 @@ export async function GET(request: Request) {
   const dateParam = searchParams.get("date");
   const { dateStr, startUtc, endUtc } = getWibDayBounds(dateParam || undefined);
 
-  const qrisProfiles = await prisma.qrisProfile.findMany({
-    orderBy: { label: "asc" },
-    include: {
-      driverProfile: {
-        include: {
-          user: { select: { id: true, username: true, fullName: true, status: true } },
-          cart: { select: { cartCode: true, cartName: true } },
+  const [qrisProfiles, allTimeAgg, dailyAgg, drivers, editLogs] = await Promise.all([
+    prisma.qrisProfile.findMany({
+      orderBy: { label: "asc" },
+      select: {
+        id: true,
+        label: true,
+        merchantName: true,
+        nmid: true,
+        qrisStaticPayload: true,
+        mode: true,
+        isActive: true,
+        lastEditedByName: true,
+        lastEditedAt: true,
+        lastEditNote: true,
+        updatedAt: true,
+        driverProfile: {
+          select: {
+            id: true,
+            driverCode: true,
+            user: { select: { id: true, username: true, fullName: true, status: true } },
+            cart: { select: { cartCode: true, cartName: true } },
+          },
         },
       },
-      orders: {
-        where: { paymentMethod: "QRIS", paymentStatus: "PAID" },
-        select: { totalAmount: true, createdAt: true },
+    }),
+    prisma.order.groupBy({
+      by: ["qrisProfileId"],
+      where: {
+        paymentMethod: "QRIS",
+        paymentStatus: "PAID",
+        qrisProfileId: { not: null },
       },
-    },
-  });
+      _sum: { totalAmount: true },
+      _count: { _all: true },
+    }),
+    prisma.order.groupBy({
+      by: ["qrisProfileId"],
+      where: {
+        paymentMethod: "QRIS",
+        paymentStatus: "PAID",
+        qrisProfileId: { not: null },
+        createdAt: { gte: startUtc, lte: endUtc },
+      },
+      _sum: { totalAmount: true },
+      _count: { _all: true },
+    }),
+    prisma.driverProfile.findMany({
+      orderBy: { driverCode: "asc" },
+      select: {
+        id: true,
+        driverCode: true,
+        user: { select: { id: true, username: true, fullName: true, status: true } },
+        cart: { select: { cartCode: true, cartName: true } },
+        qrisProfile: { select: { id: true, label: true, merchantName: true } },
+      },
+    }),
+    prisma.auditLog.findMany({
+      where: {
+        targetType: { in: ["QRIS_PROFILE", "DRIVER_PROFILE"] },
+        action: { in: ["CREATE_QRIS", "UPDATE_QRIS", "ASSIGN_QRIS"] },
+      },
+      select: {
+        id: true,
+        action: true,
+        details: true,
+        createdAt: true,
+        actorUser: { select: { fullName: true, username: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+  ]);
 
-  const drivers = await prisma.driverProfile.findMany({
-    orderBy: { driverCode: "asc" },
-    include: {
-      user: { select: { id: true, username: true, fullName: true, status: true } },
-      cart: { select: { cartCode: true, cartName: true } },
-      qrisProfile: { select: { id: true, label: true, merchantName: true } },
-    },
-  });
-
-  const editLogs = await prisma.auditLog.findMany({
-    where: {
-      targetType: { in: ["QRIS_PROFILE", "DRIVER_PROFILE"] },
-      action: { in: ["CREATE_QRIS", "UPDATE_QRIS", "ASSIGN_QRIS"] },
-    },
-    include: {
-      actorUser: { select: { fullName: true, username: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  });
+  const allTimeMap = new Map(
+    allTimeAgg.map((row) => [
+      row.qrisProfileId as string,
+      { sum: row._sum.totalAmount ?? 0, count: row._count._all },
+    ])
+  );
+  const dailyMap = new Map(
+    dailyAgg.map((row) => [
+      row.qrisProfileId as string,
+      { sum: row._sum.totalAmount ?? 0, count: row._count._all },
+    ])
+  );
 
   return NextResponse.json({
     selectedDate: dateStr,
     qrisProfiles: qrisProfiles.map((q) => {
-      const dailyOrders = q.orders.filter(
-        (o) => o.createdAt >= startUtc && o.createdAt <= endUtc
-      );
+      const daily = dailyMap.get(q.id) ?? { sum: 0, count: 0 };
+      const allTime = allTimeMap.get(q.id) ?? { sum: 0, count: 0 };
       return {
         ...q,
-        dailyPaidAmount: dailyOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-        dailyPaidCount: dailyOrders.length,
-        totalPaidAmount: q.orders.reduce((sum, o) => sum + o.totalAmount, 0),
-        totalPaidCount: q.orders.length,
+        qrisImageUrl:
+          q.mode === "IMAGE_STATIC"
+            ? `/api/images/qris/${q.id}?v=${q.updatedAt.getTime()}`
+            : null,
+        dailyPaidAmount: daily.sum,
+        dailyPaidCount: daily.count,
+        totalPaidAmount: allTime.sum,
+        totalPaidCount: allTime.count,
       };
     }),
     drivers,

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
@@ -88,7 +89,7 @@ export interface AuthenticatedSession {
   } | null;
 }
 
-export async function getCurrentSession(): Promise<AuthenticatedSession | null> {
+export const getCurrentSession = cache(async (): Promise<AuthenticatedSession | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
@@ -98,12 +99,45 @@ export async function getCurrentSession(): Promise<AuthenticatedSession | null> 
 
   const user = await prisma.user.findUnique({
     where: { id: decoded.userId },
-    include: {
-      role: true,
+    select: {
+      id: true,
+      username: true,
+      fullName: true,
+      status: true,
+      mustChangePassword: true,
+      role: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          permissions: true,
+        },
+      },
       driverProfile: {
-        include: {
-          cart: true,
-          qrisProfile: true,
+        select: {
+          id: true,
+          driverCode: true,
+          assignedArea: true,
+          dailyTarget: true,
+          cart: {
+            select: {
+              id: true,
+              cartCode: true,
+              cartName: true,
+            },
+          },
+          qrisProfile: {
+            select: {
+              id: true,
+              label: true,
+              merchantName: true,
+              nmid: true,
+              qrisStaticPayload: true,
+              mode: true,
+              isActive: true,
+              updatedAt: true,
+            },
+          },
         },
       },
     },
@@ -145,7 +179,10 @@ export async function getCurrentSession(): Promise<AuthenticatedSession | null> 
                 merchantName: user.driverProfile.qrisProfile.merchantName,
                 nmid: user.driverProfile.qrisProfile.nmid,
                 qrisStaticPayload: user.driverProfile.qrisProfile.qrisStaticPayload,
-                qrisImageUrl: user.driverProfile.qrisProfile.qrisImageUrl,
+                qrisImageUrl:
+                  user.driverProfile.qrisProfile.mode === "IMAGE_STATIC"
+                    ? `/api/images/qris/${user.driverProfile.qrisProfile.id}?v=${user.driverProfile.qrisProfile.updatedAt.getTime()}`
+                    : null,
                 mode: user.driverProfile.qrisProfile.mode,
                 isActive: user.driverProfile.qrisProfile.isActive,
               }
@@ -153,4 +190,4 @@ export async function getCurrentSession(): Promise<AuthenticatedSession | null> 
         }
       : null,
   };
-}
+});

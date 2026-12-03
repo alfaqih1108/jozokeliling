@@ -4,8 +4,8 @@
  */
 export async function compressImageFile(
   file: File,
-  maxDimension = 720,
-  quality = 0.82
+  maxDimension = 600,
+  quality = 0.8
 ): Promise<string> {
   if (file.type === "image/svg+xml") {
     return new Promise((resolve, reject) => {

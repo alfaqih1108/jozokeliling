@@ -14,10 +14,6 @@ export async function GET() {
     where: { driverUserId: auth.session.userId, status: "OPEN" },
     include: {
       cart: true,
-      orders: {
-        where: { paymentStatus: "PAID" },
-        select: { totalAmount: true, paymentMethod: true },
-      },
     },
     orderBy: { startedAt: "desc" },
   });
@@ -26,12 +22,21 @@ export async function GET() {
     return NextResponse.json({ shift: null });
   }
 
-  const qrisTotal = openShift.orders
-    .filter((o) => o.paymentMethod === "QRIS")
-    .reduce((s, o) => s + o.totalAmount, 0);
-  const cashTotal = openShift.orders
-    .filter((o) => o.paymentMethod === "CASH")
-    .reduce((s, o) => s + o.totalAmount, 0);
+  const orderAgg = await prisma.order.groupBy({
+    by: ["paymentMethod"],
+    where: { shiftId: openShift.id, paymentStatus: "PAID" },
+    _sum: { totalAmount: true },
+    _count: { _all: true },
+  });
+
+  let qrisTotal = 0;
+  let cashTotal = 0;
+  let paidOrdersCount = 0;
+  for (const row of orderAgg) {
+    paidOrdersCount += row._count._all;
+    if (row.paymentMethod === "QRIS") qrisTotal += row._sum.totalAmount ?? 0;
+    else cashTotal += row._sum.totalAmount ?? 0;
+  }
 
   return NextResponse.json({
     shift: {
@@ -40,7 +45,7 @@ export async function GET() {
       openingCash: openShift.openingCash,
       status: openShift.status,
       cart: openShift.cart,
-      paidOrdersCount: openShift.orders.length,
+      paidOrdersCount,
       qrisTotal,
       cashTotal,
       grandTotal: qrisTotal + cashTotal,

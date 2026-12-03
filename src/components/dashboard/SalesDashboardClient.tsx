@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bar,
@@ -72,10 +72,15 @@ interface DashboardSummary {
   }[];
 }
 
-export function SalesDashboardClient() {
+export function SalesDashboardClient({
+  initialData = null,
+}: {
+  initialData?: DashboardSummary | null;
+} = {}) {
   const [range, setRange] = useState<"today" | "7d" | "30d">("7d");
-  const [data, setData] = useState<DashboardSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DashboardSummary | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
+  const skipFirstFetchRef = useRef(Boolean(initialData));
 
   const fetchSummaryData = useCallback(async () => {
     const res = await fetch(`/api/dashboard/summary?range=${range}`, {
@@ -96,7 +101,13 @@ export function SalesDashboardClient() {
   }, [fetchSummaryData]);
 
   useEffect(() => {
+    if (skipFirstFetchRef.current && range === "7d") {
+      skipFirstFetchRef.current = false;
+      return;
+    }
+    skipFirstFetchRef.current = false;
     let active = true;
+    setLoading(true);
     fetchSummaryData()
       .then((summary) => {
         if (active && summary) setData(summary);
@@ -107,7 +118,7 @@ export function SalesDashboardClient() {
     return () => {
       active = false;
     };
-  }, [fetchSummaryData]);
+  }, [fetchSummaryData, range]);
 
   const kpis = data?.kpis;
   const qrisPct =

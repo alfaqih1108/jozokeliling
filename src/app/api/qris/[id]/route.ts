@@ -12,7 +12,18 @@ export async function PATCH(
   if (auth.error) return auth.error;
 
   const { id } = await context.params;
-  const existing = await prisma.qrisProfile.findUnique({ where: { id } });
+  const existing = await prisma.qrisProfile.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      label: true,
+      merchantName: true,
+      nmid: true,
+      mode: true,
+      isActive: true,
+      qrisStaticPayload: true,
+    },
+  });
   if (!existing) {
     return NextResponse.json(
       { error: "Profil QRIS tidak ditemukan." },
@@ -48,12 +59,13 @@ export async function PATCH(
           : null
         : existing.qrisStaticPayload;
 
-    const qrisImageUrl =
-      body.qrisImageUrl !== undefined
-        ? body.qrisImageUrl
-          ? String(body.qrisImageUrl).trim()
-          : null
-        : existing.qrisImageUrl;
+    const rawIncomingImage =
+      body.qrisImageUrl !== undefined && body.qrisImageUrl
+        ? String(body.qrisImageUrl).trim()
+        : null;
+    const shouldKeepExistingImage =
+      rawIncomingImage !== null &&
+      rawIncomingImage.startsWith(`/api/images/qris/${id}`);
 
     if (label !== existing.label) {
       const dup = await prisma.qrisProfile.findUnique({ where: { label } });
@@ -80,7 +92,7 @@ export async function PATCH(
           );
         }
       }
-    } else if (mode === "IMAGE_STATIC" && !qrisImageUrl) {
+    } else if (mode === "IMAGE_STATIC" && !rawIncomingImage && existing.mode !== "IMAGE_STATIC") {
       return NextResponse.json(
         { error: "Gambar / foto QRIS statis wajib diunggah untuk mode ini." },
         { status: 400 }
@@ -96,11 +108,21 @@ export async function PATCH(
         nmid,
         mode,
         qrisStaticPayload,
-        qrisImageUrl,
+        ...(body.qrisImageUrl !== undefined && !shouldKeepExistingImage
+          ? { qrisImageUrl: rawIncomingImage }
+          : {}),
         isActive,
         lastEditedByName: auth.session.fullName,
         lastEditedAt: now,
         lastEditNote,
+      },
+      select: {
+        id: true,
+        label: true,
+        merchantName: true,
+        nmid: true,
+        mode: true,
+        isActive: true,
       },
     });
 

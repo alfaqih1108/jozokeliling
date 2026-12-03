@@ -35,9 +35,15 @@ const PRESET_IMAGES = [
   { label: "Banana Bread", url: "/menu/banana-bread.svg" },
 ];
 
-export function ProductsClient() {
-  const [products, setProducts] = useState<ProductItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export function ProductsClient({
+  initialProducts,
+}: {
+  initialProducts?: ProductItem[];
+} = {}) {
+  const [products, setProducts] = useState<ProductItem[]>(
+    initialProducts ?? []
+  );
+  const [loading, setLoading] = useState(!initialProducts);
 
   // Create form state
   const [name, setName] = useState("");
@@ -76,6 +82,7 @@ export function ProductsClient() {
   }, [fetchProductsData]);
 
   useEffect(() => {
+    if (initialProducts) return;
     let active = true;
     fetchProductsData()
       .then((items) => {
@@ -87,7 +94,7 @@ export function ProductsClient() {
     return () => {
       active = false;
     };
-  }, [fetchProductsData]);
+  }, [fetchProductsData, initialProducts]);
 
   async function handleFileUpload(
     e: React.ChangeEvent<HTMLInputElement>,
