@@ -167,7 +167,7 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await compressImageFile(file, 900, 0.88);
+      const dataUrl = await compressImageFile(file, 1200, 0.9);
       setter(dataUrl);
       setMsg({ type: "ok", text: "Foto QRIS berhasil diunggah dan siap disimpan." });
     } catch (err) {

@@ -792,65 +792,68 @@ export function DriverPosClient({
     </div>
   );
 
-  // Full-Screen Customer-Facing QRIS Screen
+  // Full-Screen Customer-Facing QRIS Screen (Relayouted: 1762x1480 ratio card + expanded QR + external actions)
   if (activeQris) {
     return (
-      <div className="min-h-screen bg-white jozo-grid-bg flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white border-2 border-[#163F5B] rounded-3xl shadow-[8px_8px_0px_0px_#163F5B] p-6 text-center space-y-4">
-          <div className="flex items-center justify-between">
-            <JozoLogo size="sm" showSubtitle={false} />
-            <span className="px-3 py-1 rounded-full bg-[#F7F4ED] border border-[#163F5B]/20 font-mono text-xs font-extrabold text-[#163F5B]">
-              {activeQris.label}
-            </span>
-          </div>
+      <div className="min-h-[100dvh] bg-[#F8FAFC] jozo-grid-bg flex flex-col items-center justify-center px-3.5 py-4 sm:p-6">
+        <div className="w-full max-w-[430px] flex flex-col gap-3.5">
+          {/* Kotak Utama Customer-Facing (Rasio Tinggi 1762 x Lebar 1480 px) */}
+          <div className="w-full aspect-[1480/1762] max-h-[72dvh] mx-auto bg-white border-2 border-[#163F5B] rounded-3xl shadow-[6px_6px_0px_0px_#163F5B] p-3.5 sm:p-4 flex flex-col justify-between overflow-hidden">
+            {/* Compact Top Header & Total Strip */}
+            <div className="shrink-0 space-y-2">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <JozoLogo size="sm" showSubtitle={false} />
+                <span className="px-2.5 py-1 rounded-full bg-[#F7F4ED] border border-[#163F5B]/20 font-mono text-[11px] font-extrabold text-[#163F5B]">
+                  {activeQris.label}
+                </span>
+              </div>
 
-          <div className="border-t border-b border-slate-200 py-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
-              Scan QRIS untuk Membayar
+              <div className="rounded-2xl bg-[#F7F4ED] border border-[#163F5B]/15 px-3.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 text-left">
+                  <h1 className="text-xs sm:text-sm font-extrabold text-[#163F5B] truncate">
+                    {activeQris.merchantName}
+                  </h1>
+                  <p className="text-[10px] font-mono text-[#64748B] truncate mt-0.5">
+                    {activeQris.nmid ? `${activeQris.nmid} • ` : ""}
+                    {activeQris.orderNumber}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    Total Bayar
+                  </p>
+                  <p className="text-xl sm:text-2xl font-extrabold text-[#C22026] tracking-tight leading-tight">
+                    {formatRupiah(activeQris.totalAmount)}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Expanded High-Contrast QRIS Barcode Area */}
+            <div className="flex-1 min-h-0 my-2.5 w-full bg-white border-2 border-[#163F5B]/20 rounded-2xl p-1.5 sm:p-2 flex items-center justify-center overflow-hidden">
+              {activeQris.qrDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={activeQris.qrDataUrl}
+                  alt="QRIS Pembayaran Pelanggan"
+                  className="w-full h-full object-contain select-none"
+                />
+              ) : (
+                <p className="text-xs text-[#64748B]">QRIS tidak tersedia</p>
+              )}
+            </div>
+
+            <p className="shrink-0 text-center text-[11px] font-semibold text-[#64748B] truncate">
+              Scan via GoPay • OVO • DANA • ShopeePay • Mobile Banking
             </p>
-            <h1 className="text-lg font-extrabold text-[#163F5B] mt-0.5">
-              {activeQris.merchantName}
-            </h1>
-            {activeQris.nmid && (
-              <p className="text-[11px] font-mono text-[#64748B]">
-                NMID: {activeQris.nmid} • Order {activeQris.orderNumber}
-              </p>
-            )}
           </div>
 
-          <div className="bg-[#F7F4ED] rounded-2xl p-3 border border-[#163F5B]/15">
-            <p className="text-[11px] font-bold uppercase text-[#64748B]">
-              Total Pembayaran
-            </p>
-            <p className="text-3xl font-extrabold text-[#C22026] tracking-tight mt-0.5">
-              {formatRupiah(activeQris.totalAmount)}
-            </p>
-          </div>
-
-          {/* High-Contrast QR Image */}
-          <div className="mx-auto w-64 h-64 sm:w-72 sm:h-72 bg-white border-2 border-[#163F5B] rounded-2xl p-3 flex items-center justify-center">
-            {activeQris.qrDataUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={activeQris.qrDataUrl}
-                alt="QRIS Pembayaran Pelanggan"
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <p className="text-xs text-[#64748B]">QRIS tidak tersedia</p>
-            )}
-          </div>
-
-          <p className="text-xs font-semibold text-[#64748B]">
-            Tunjukkan layar ini ke pembeli untuk di-scan via GoPay, OVO, DANA,
-            ShopeePay, atau Mobile Banking.
-          </p>
-
-          <div className="space-y-2.5 pt-1">
+          {/* Tombol Aksi Kasir di Luar Kotak Utama */}
+          <div className="w-full space-y-2.5">
             <button
               onClick={handleConfirmQrisPaid}
               disabled={submittingOrder}
-              className="w-full min-h-[56px] rounded-xl bg-emerald-600 text-white font-extrabold text-base flex items-center justify-center gap-2 hover:bg-emerald-700 active:scale-[0.98] cursor-pointer"
+              className="w-full min-h-[54px] rounded-2xl bg-emerald-600 text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(5,150,105,0.25)] hover:bg-emerald-700 active:scale-[0.98] transition-all cursor-pointer"
             >
               <CheckCircle2 className="w-5 h-5" />
               <span>
@@ -860,16 +863,18 @@ export function DriverPosClient({
               </span>
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={handleSwitchQrisToCash}
-                className="min-h-[48px] rounded-xl border-2 border-[#163F5B] bg-white text-[#163F5B] font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
+                disabled={submittingOrder}
+                className="min-h-[48px] rounded-2xl border-2 border-[#163F5B] bg-white text-[#163F5B] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs hover:bg-[#F7F4ED] active:scale-[0.98] transition-all cursor-pointer"
               >
                 <Banknote className="w-4 h-4" /> Ganti Tunai
               </button>
               <button
                 onClick={handleCancelPendingQris}
-                className="min-h-[48px] rounded-xl border-2 border-red-200 bg-white text-[#C22026] font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
+                disabled={submittingOrder}
+                className="min-h-[48px] rounded-2xl border-2 border-[#C22026]/40 bg-white text-[#C22026] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs hover:bg-red-50 active:scale-[0.98] transition-all cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" /> Batalkan
               </button>

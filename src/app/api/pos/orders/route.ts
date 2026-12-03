@@ -156,8 +156,8 @@ export async function POST(request: Request) {
       if (qris.mode === "EMVCO_PAYLOAD" && qris.qrisStaticPayload) {
         dynamicQrisPayload = injectQrisAmount(qris.qrisStaticPayload, totalAmount);
         qrisImageDataUrl = await QRCode.toDataURL(dynamicQrisPayload, {
-          width: 400,
-          margin: 2,
+          width: 640,
+          margin: 1,
           color: { dark: "#000000", light: "#FFFFFF" },
         });
       } else if (qris.qrisImageUrl) {
