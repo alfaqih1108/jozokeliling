@@ -26,6 +26,7 @@ model User {
   id                 String          @id @default(cuid())
   username           String          @unique
   passwordHash       String
+  passwordEncrypted  String?
   fullName           String
   nik                String?
   phone              String?

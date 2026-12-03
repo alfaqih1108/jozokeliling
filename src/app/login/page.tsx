@@ -5,7 +5,6 @@ import {
   Clock,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   RefreshCw,
   ShieldCheck,
@@ -19,16 +18,6 @@ interface CaptchaData {
   refreshSeconds: number;
 }
 
-const DEMO_ACCOUNTS = [
-  { role: "Owner (Super Admin)", user: "owner", pass: "JozoOwner2026!" },
-  { role: "HRD", user: "hrd", pass: "JozoHrd2026!" },
-  { role: "Finance (1 Driver 1 QRIS)", user: "finance", pass: "JozoFinance2026!" },
-  { role: "Kitchen (Stok Gerobak)", user: "kitchen", pass: "JozoKitchen2026!" },
-  { role: "Supervisor", user: "supervisor", pass: "JozoSpv2026!" },
-  { role: "Driver 1 (QRIS-JOZO-01)", user: "driver1", pass: "Driver123!" },
-  { role: "Driver 2 (QRIS-JOZO-02)", user: "driver2", pass: "Driver123!" },
-];
-
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +30,6 @@ export default function LoginPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showDemo, setShowDemo] = useState(false);
 
   const loadCaptcha = useCallback(async () => {
     setCaptchaLoading(true);
@@ -295,44 +283,6 @@ export default function LoginPage() {
             {submitting ? "Memverifikasi..." : "Masuk ke Sistem"}
           </button>
         </form>
-
-        {/* Helper Demo Accounts Switcher */}
-        <div className="mt-5 pt-4 border-t border-slate-200">
-          <button
-            type="button"
-            onClick={() => setShowDemo((v) => !v)}
-            className="w-full min-h-[40px] flex items-center justify-center gap-1.5 text-xs font-bold text-[#163F5B] hover:text-[#C22026] cursor-pointer"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>
-              {showDemo
-                ? "Tutup Daftar Akun Demo"
-                : "Lihat Akun Demo (Owner, HRD, Finance, Driver)"}
-            </span>
-          </button>
-
-          {showDemo && (
-            <div className="mt-3 space-y-1.5 bg-[#F7F4ED] rounded-xl p-3 border border-[#163F5B]/15">
-              <p className="text-[11px] font-bold text-[#163F5B] mb-2">
-                Klik salah satu untuk mengisi username & password otomatis:
-              </p>
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.user}
-                  type="button"
-                  onClick={() => {
-                    setUsername(acc.user);
-                    setPassword(acc.pass);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-lg bg-white border border-slate-200 hover:border-[#163F5B] flex items-center justify-between text-xs cursor-pointer"
-                >
-                  <span className="font-bold text-[#163F5B]">{acc.role}</span>
-                  <span className="font-mono text-[#64748B]">{acc.user}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );

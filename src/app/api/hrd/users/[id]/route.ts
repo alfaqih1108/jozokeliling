@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
+import { encryptManagedPassword } from "@/lib/credential-crypto";
 import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
 
@@ -38,21 +39,55 @@ export async function PATCH(
     const body = await request.json();
     const updateData: Record<string, unknown> = {};
 
+    if (body.username !== undefined) {
+      const nextUsername = String(body.username).trim().toLowerCase();
+      if (!nextUsername || nextUsername.length < 3) {
+        return NextResponse.json(
+          { error: "Username minimal 3 karakter." },
+          { status: 400 }
+        );
+      }
+      if (nextUsername !== targetUser.username) {
+        const dupUser = await prisma.user.findUnique({
+          where: { username: nextUsername },
+        });
+        if (dupUser) {
+          return NextResponse.json(
+            { error: `Username "${nextUsername}" sudah digunakan akun lain.` },
+            { status: 409 }
+          );
+        }
+        updateData.username = nextUsername;
+      }
+    }
+
     if (body.fullName) updateData.fullName = String(body.fullName).trim();
-    if (body.nik !== undefined) updateData.nik = body.nik ? String(body.nik).trim() : null;
-    if (body.phone !== undefined) updateData.phone = body.phone ? String(body.phone).trim() : null;
-    if (body.address !== undefined) updateData.address = body.address ? String(body.address).trim() : null;
+    if (body.nik !== undefined)
+      updateData.nik = body.nik ? String(body.nik).trim() : null;
+    if (body.phone !== undefined)
+      updateData.phone = body.phone ? String(body.phone).trim() : null;
+    if (body.address !== undefined)
+      updateData.address = body.address ? String(body.address).trim() : null;
     if (body.joinDate) updateData.joinDate = new Date(String(body.joinDate));
-    if (body.status && ["ACTIVE", "SUSPENDED", "INACTIVE"].includes(body.status)) {
+    if (
+      body.status &&
+      ["ACTIVE", "SUSPENDED", "INACTIVE"].includes(body.status)
+    ) {
       updateData.status = body.status;
     }
 
     if (body.roleId && body.roleId !== targetUser.roleId) {
       const newRole = await prisma.role.findUnique({ where: { id: body.roleId } });
       if (!newRole) {
-        return NextResponse.json({ error: "Role tidak ditemukan." }, { status: 404 });
+        return NextResponse.json(
+          { error: "Role tidak ditemukan." },
+          { status: 404 }
+        );
       }
-      if (newRole.code === "SUPER_ADMIN" && auth.session.role.code !== "SUPER_ADMIN") {
+      if (
+        newRole.code === "SUPER_ADMIN" &&
+        auth.session.role.code !== "SUPER_ADMIN"
+      ) {
         return NextResponse.json(
           { error: "Tidak diizinkan menaikkan role ke SUPER_ADMIN." },
           { status: 403 }
@@ -61,16 +96,23 @@ export async function PATCH(
       updateData.roleId = newRole.id;
     }
 
-    if (body.resetPassword) {
-      const newPwd = String(body.resetPassword);
-      if (newPwd.length < 6) {
+    const incomingPassword =
+      body.password !== undefined && String(body.password).trim().length > 0
+        ? String(body.password).trim()
+        : body.resetPassword
+        ? String(body.resetPassword).trim()
+        : null;
+
+    if (incomingPassword !== null) {
+      if (incomingPassword.length < 6) {
         return NextResponse.json(
-          { error: "Password reset minimal 6 karakter." },
+          { error: "Password minimal 6 karakter." },
           { status: 400 }
         );
       }
-      updateData.passwordHash = await hashPassword(newPwd);
-      updateData.mustChangePassword = true;
+      updateData.passwordHash = await hashPassword(incomingPassword);
+      updateData.passwordEncrypted = encryptManagedPassword(incomingPassword);
+      updateData.mustChangePassword = Boolean(body.mustChangePassword ?? false);
     }
 
     await prisma.$transaction(async (tx) => {
@@ -96,7 +138,10 @@ export async function PATCH(
           if (!cart) {
             throw new Error("CART_NOT_FOUND");
           }
-          if (cart.driverProfile && cart.driverProfile.id !== targetUser.driverProfile.id) {
+          if (
+            cart.driverProfile &&
+            cart.driverProfile.id !== targetUser.driverProfile.id
+          ) {
             throw new Error("CART_IN_USE");
           }
         }
@@ -149,10 +194,12 @@ export async function PATCH(
       await tx.auditLog.create({
         data: {
           actorUserId: auth.session.userId,
-          action: "UPDATE_USER",
+          action: incomingPassword ? "UPDATE_USER_PASSWORD" : "UPDATE_USER",
           targetType: "USER",
           targetId: id,
-          details: `Memperbarui akun ${targetUser.username}`,
+          details: incomingPassword
+            ? `Memperbarui akun/password ${targetUser.username}`
+            : `Memperbarui akun ${targetUser.username}`,
         },
       });
     });
@@ -160,7 +207,10 @@ export async function PATCH(
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof Error && err.message === "CART_NOT_FOUND") {
-      return NextResponse.json({ error: "Gerobak tidak ditemukan." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Gerobak tidak ditemukan." },
+        { status: 404 }
+      );
     }
     if (err instanceof Error && err.message === "CART_IN_USE") {
       return NextResponse.json(

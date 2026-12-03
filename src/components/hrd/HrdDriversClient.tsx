@@ -3,9 +3,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   BadgeCheck,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Truck,
@@ -14,7 +19,11 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import { formatDateTimeId, formatRupiah } from "@/lib/format";
+import {
+  formatDateTimeId,
+  formatRupiah,
+  getOperationalDateWib,
+} from "@/lib/format";
 import { IDENTITY_FIELD_CATALOG } from "@/lib/permissions";
 
 interface RoleItem {
@@ -36,6 +45,7 @@ interface CartItem {
 interface UserRow {
   id: string;
   username: string;
+  managedPassword: string | null;
   fullName: string;
   nik: string | null;
   phone: string | null;
@@ -51,16 +61,90 @@ interface UserRow {
     cart: { id: string; cartCode: string; cartName: string } | null;
     qrisProfile: { id: string; label: string; merchantName: string } | null;
   } | null;
-  latestShift: { status: string; startedAt: string; endedAt: string | null } | null;
+  latestShift: {
+    status: string;
+    startedAt: string;
+    endedAt: string | null;
+  } | null;
 }
 
-export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string }) {
+const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const LOWER = "abcdefghijkmnopqrstuvwxyz";
+const DIGITS = "23456789";
+const ALL_CHARS = UPPER + LOWER + DIGITS;
+
+function randomIndex(max: number): number {
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return arr[0] % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+/**
+ * Generates an unambiguous 10-character random password (uppercase + lowercase + digits).
+ */
+function generateRandomPassword10(): string {
+  const chars: string[] = [
+    UPPER[randomIndex(UPPER.length)],
+    LOWER[randomIndex(LOWER.length)],
+    DIGITS[randomIndex(DIGITS.length)],
+  ];
+  while (chars.length < 10) {
+    chars.push(ALL_CHARS[randomIndex(ALL_CHARS.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join("");
+}
+
+function suggestUniqueUsername(
+  fullName: string,
+  roleCode: string,
+  existingUsers: UserRow[]
+): string {
+  const used = new Set(existingUsers.map((u) => u.username.toLowerCase()));
+  const parts = fullName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const base =
+    parts.length >= 2
+      ? `${parts[0]}.${parts[1]}`
+      : parts.length === 1
+      ? parts[0]
+      : roleCode.toLowerCase();
+
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}${n}`)) {
+    n += 1;
+  }
+  return `${base}${n}`;
+}
+
+export function HrdDriversClient({
+  currentRoleCode,
+}: {
+  currentRoleCode: string;
+}) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [carts, setCarts] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
+
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -70,23 +154,28 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
   // Create form state
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("Driver123!");
+  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [password, setPassword] = useState(() => generateRandomPassword10());
   const [fullName, setFullName] = useState("");
   const [nik, setNik] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
-  const [joinDate, setJoinDate] = useState(new Date().toISOString().slice(0, 10));
+  const [joinDate, setJoinDate] = useState(() => getOperationalDateWib());
   const [driverCode, setDriverCode] = useState("");
   const [cartId, setCartId] = useState("");
   const [assignedArea, setAssignedArea] = useState("");
   const [dailyTarget, setDailyTarget] = useState("500000");
 
-  // Reset password modal
+  // Quick Reset / Ganti Password modal
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
-  const [newResetPwd, setNewResetPwd] = useState("JozoReset2026!");
+  const [newResetPwd, setNewResetPwd] = useState("");
+  const [forceChangeOnNextLogin, setForceChangeOnNextLogin] = useState(false);
 
-  // Edit user & driver modal
+  // Edit user & driver modal (includes Username & Password editor)
   const [editTarget, setEditTarget] = useState<UserRow | null>(null);
+  const [editUsername, setEditUsername] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [showEditPassword, setShowEditPassword] = useState(true);
   const [editFullName, setEditFullName] = useState("");
   const [editNik, setEditNik] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -159,11 +248,27 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
 
   function showToastMsg(msg: string) {
     setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 4500);
+  }
+
+  async function copyCredentials(u: UserRow) {
+    const text = u.managedPassword
+      ? `Akun JOZO (${u.fullName})\nUsername: ${u.username}\nPassword: ${u.managedPassword}`
+      : `Username: ${u.username}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(u.id);
+      setTimeout(() => setCopiedId(null), 2000);
+      showToastMsg(`Kredensial @${u.username} berhasil disalin.`);
+    } catch {
+      showToastMsg("Gagal menyalin ke clipboard.");
+    }
   }
 
   async function handleGenerateDriverId() {
-    const res = await fetch("/api/hrd/generate-driver-id", { cache: "no-store" });
+    const res = await fetch("/api/hrd/generate-driver-id", {
+      cache: "no-store",
+    });
     if (res.ok) {
       const data = await res.json();
       setDriverCode(data.driverCode);
@@ -177,6 +282,33 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
     selectedRole?.code === "DRIVER" ||
     selectedRole?.permissions.includes("pos:access") ||
     isFieldRequired("cartId");
+
+  function openCreateModal() {
+    setFormError(null);
+    setFullName("");
+    setUsername("");
+    setUsernameTouched(false);
+    setPassword(generateRandomPassword10());
+    setNik("");
+    setPhone("");
+    setAddress("");
+    setDriverCode("");
+    setCartId("");
+    setAssignedArea("");
+    setModalOpen(true);
+    handleGenerateDriverId();
+  }
+
+  function handleFullNameChange(val: string) {
+    setFullName(val);
+    if (!usernameTouched) {
+      setUsername(
+        val.trim()
+          ? suggestUniqueUsername(val, selectedRole?.code || "user", users)
+          : ""
+      );
+    }
+  }
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
@@ -196,6 +328,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
           address: address || null,
           joinDate,
           roleId: selectedRoleId,
+          mustChangePassword: false,
           driverCode: isDriverLikeRole ? driverCode : null,
           cartId: cartId || null,
           assignedArea: assignedArea || null,
@@ -209,15 +342,12 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
       }
 
       setModalOpen(false);
-      setUsername("");
-      setFullName("");
-      setNik("");
-      setPhone("");
-      setAddress("");
-      setDriverCode("");
-      setCartId("");
-      setAssignedArea("");
-      showToastMsg("Akun baru berhasil dibuat dan siap digunakan.");
+      if (data.user?.id) {
+        setRevealedIds((prev) => ({ ...prev, [data.user.id]: true }));
+      }
+      showToastMsg(
+        `Akun @${data.user?.username} dibuat dengan password: ${data.user?.managedPassword}`
+      );
       await loadAll();
     } catch {
       setFormError("Terjadi kesalahan jaringan.");
@@ -252,22 +382,30 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
     const res = await fetch(`/api/hrd/users/${resetTarget.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ resetPassword: newResetPwd }),
+      body: JSON.stringify({
+        password: newResetPwd,
+        mustChangePassword: forceChangeOnNextLogin,
+      }),
     });
     const data = await res.json();
     if (res.ok) {
+      const targetId = resetTarget.id;
+      setRevealedIds((prev) => ({ ...prev, [targetId]: true }));
       showToastMsg(
-        `Password ${resetTarget.username} direset. User wajib ganti password saat login.`
+        `Password @${resetTarget.username} berhasil diperbarui menjadi: ${newResetPwd}`
       );
       setResetTarget(null);
       await loadAll();
     } else {
-      showToastMsg(data.error || "Gagal reset password.");
+      showToastMsg(data.error || "Gagal memperbarui password.");
     }
   }
 
   function openEditModal(user: UserRow) {
     setEditTarget(user);
+    setEditUsername(user.username);
+    setEditPassword(user.managedPassword || generateRandomPassword10());
+    setShowEditPassword(true);
     setEditFullName(user.fullName);
     setEditNik(user.nik || "");
     setEditPhone(user.phone || "");
@@ -293,6 +431,9 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          username: editUsername,
+          password: editPassword.trim() ? editPassword.trim() : undefined,
+          mustChangePassword: false,
           fullName: editFullName,
           nik: editNik || null,
           phone: editPhone || null,
@@ -313,7 +454,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
         return;
       }
       setEditTarget(null);
-      showToastMsg(`Data akun ${editFullName} berhasil diperbarui.`);
+      showToastMsg(`Data & kredensial akun ${editFullName} berhasil diperbarui.`);
       await loadAll();
     } catch {
       setEditError("Terjadi kesalahan jaringan.");
@@ -376,10 +517,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
         </div>
 
         <button
-          onClick={() => {
-            setModalOpen(true);
-            handleGenerateDriverId();
-          }}
+          onClick={openCreateModal}
           className="min-h-[48px] px-5 rounded-xl bg-[#C22026] text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 hover:bg-[#a61b20] active:scale-[0.98] transition-all cursor-pointer"
         >
           <UserPlus className="w-4 h-4" />
@@ -387,140 +525,211 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
         </button>
       </div>
 
-      {/* Responsive Table / Cards */}
+      {/* Responsive Cards */}
       {loading ? (
         <div className="rounded-2xl border-2 border-slate-200 p-10 text-center text-sm font-semibold text-[#64748B]">
           Memuat data karyawan & driver...
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredUsers.map((u) => (
-            <div
-              key={u.id}
-              className="rounded-2xl border-2 border-[#163F5B]/20 hover:border-[#163F5B] bg-white p-4 flex flex-col justify-between gap-3 transition-colors"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-extrabold text-base text-[#163F5B]">
-                      {u.fullName}
-                    </h3>
-                    <p className="text-xs font-mono text-[#64748B]">
-                      @{u.username} {u.phone ? `• ${u.phone}` : ""}
-                    </p>
+          {filteredUsers.map((u) => {
+            const canManageThisUser =
+              currentRoleCode === "SUPER_ADMIN" || u.role.code !== "SUPER_ADMIN";
+            const isRevealed = Boolean(revealedIds[u.id]);
+
+            return (
+              <div
+                key={u.id}
+                className="rounded-2xl border-2 border-[#163F5B]/20 hover:border-[#163F5B] bg-white p-4 flex flex-col justify-between gap-3 transition-colors"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-extrabold text-base text-[#163F5B]">
+                        {u.fullName}
+                      </h3>
+                      <p className="text-xs font-mono text-[#64748B]">
+                        @{u.username} {u.phone ? `• ${u.phone}` : ""}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                        u.status === "ACTIVE"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-red-100 text-red-700"
+                      }`}
+                    >
+                      {u.status}
+                    </span>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                      u.status === "ACTIVE"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-red-100 text-red-700"
-                    }`}
-                  >
-                    {u.status}
-                  </span>
-                </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="px-2.5 py-1 rounded-lg bg-[#163F5B] text-white text-[11px] font-bold">
-                    {u.role.name}
-                  </span>
-                  {u.driverProfile && (
-                    <span className="px-2.5 py-1 rounded-lg bg-[#F7F4ED] border border-[#163F5B]/20 text-[#163F5B] text-[11px] font-mono font-bold">
-                      {u.driverProfile.driverCode}
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#163F5B] text-white text-[11px] font-bold">
+                      {u.role.name}
                     </span>
-                  )}
-                  {u.driverProfile?.cart && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
-                      <Truck className="w-3 h-3" />
-                      {u.driverProfile.cart.cartCode}
-                    </span>
-                  )}
-                </div>
+                    {u.driverProfile && (
+                      <span className="px-2.5 py-1 rounded-lg bg-[#F7F4ED] border border-[#163F5B]/20 text-[#163F5B] text-[11px] font-mono font-bold">
+                        {u.driverProfile.driverCode}
+                      </span>
+                    )}
+                    {u.driverProfile?.cart && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                        <Truck className="w-3 h-3" />
+                        {u.driverProfile.cart.cartCode}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="text-xs text-[#64748B] space-y-1 pt-1 border-t border-slate-100">
-                  {u.nik && (
-                    <p>
-                      NIK: <span className="font-mono text-[#0F293A]">{u.nik}</span>
-                    </p>
-                  )}
-                  {u.driverProfile && (
-                    <>
-                      <p>
-                        QRIS:{" "}
-                        <span className="font-bold text-[#163F5B]">
-                          {u.driverProfile.qrisProfile?.label || "Belum Ditautkan"}
+                  {/* Credential Box (Username + 10-Char Password View & Copy) */}
+                  {canManageThisUser && (
+                    <div className="rounded-xl border border-[#163F5B]/20 bg-[#F8FAFC] px-3 py-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-[#64748B] font-semibold">
+                          Username:
                         </span>
-                      </p>
-                      <p>
-                        Target Harian:{" "}
-                        <span className="font-bold text-[#0F293A]">
-                          {formatRupiah(u.driverProfile.dailyTarget)}
+                        <span className="font-mono font-extrabold text-[#163F5B]">
+                          {u.username}
                         </span>
-                      </p>
-                    </>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-[#64748B] font-semibold">
+                          Password:
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-extrabold text-[#C22026] tracking-wide">
+                            {u.managedPassword
+                              ? isRevealed
+                                ? u.managedPassword
+                                : "••••••••••"
+                              : "Belum diset"}
+                          </span>
+                          {u.managedPassword && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedIds((prev) => ({
+                                  ...prev,
+                                  [u.id]: !prev[u.id],
+                                }))
+                              }
+                              title={
+                                isRevealed
+                                  ? "Sembunyikan password"
+                                  : "Lihat password"
+                              }
+                              className="p-1 rounded-md hover:bg-slate-200/70 text-[#163F5B] cursor-pointer"
+                            >
+                              {isRevealed ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => copyCredentials(u)}
+                            title="Salin username & password"
+                            className="p-1 rounded-md hover:bg-slate-200/70 text-[#163F5B] cursor-pointer"
+                          >
+                            {copiedId === u.id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   )}
-                  {u.latestShift && (
-                    <p>
-                      Shift Terakhir:{" "}
-                      <span
-                        className={`font-bold ${
-                          u.latestShift.status === "OPEN"
-                            ? "text-emerald-700"
-                            : "text-[#64748B]"
-                        }`}
-                      >
-                        {u.latestShift.status}
-                      </span>{" "}
-                      ({formatDateTimeId(u.latestShift.startedAt)})
-                    </p>
-                  )}
-                </div>
-              </div>
 
-              {(currentRoleCode === "SUPER_ADMIN" ||
-                u.role.code !== "SUPER_ADMIN") && (
-                <div className="flex gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    onClick={() => openEditModal(u)}
-                    className="min-h-[44px] px-3 rounded-xl border-2 border-[#163F5B] bg-white text-[#163F5B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#163F5B] hover:text-white cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" /> Edit
-                  </button>
-                  <button
-                    onClick={() => handleToggleStatus(u)}
-                    className={`flex-1 min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                      u.status === "ACTIVE"
-                        ? "border-red-200 text-[#C22026] hover:bg-red-50"
-                        : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                    }`}
-                  >
-                    {u.status === "ACTIVE" ? (
+                  <div className="text-xs text-[#64748B] space-y-1 pt-1 border-t border-slate-100">
+                    {u.nik && (
+                      <p>
+                        NIK:{" "}
+                        <span className="font-mono text-[#0F293A]">{u.nik}</span>
+                      </p>
+                    )}
+                    {u.driverProfile && (
                       <>
-                        <UserX className="w-4 h-4" /> Nonaktif
-                      </>
-                    ) : (
-                      <>
-                        <UserCheck className="w-4 h-4" /> Aktifkan
+                        <p>
+                          QRIS:{" "}
+                          <span className="font-bold text-[#163F5B]">
+                            {u.driverProfile.qrisProfile?.label ||
+                              "Belum Ditautkan"}
+                          </span>
+                        </p>
+                        <p>
+                          Target Harian:{" "}
+                          <span className="font-bold text-[#0F293A]">
+                            {formatRupiah(u.driverProfile.dailyTarget)}
+                          </span>
+                        </p>
                       </>
                     )}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setResetTarget(u);
-                      setNewResetPwd("JozoReset2026!");
-                    }}
-                    className="min-h-[44px] px-3 rounded-xl border-2 border-[#163F5B]/30 text-[#163F5B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:border-[#163F5B] cursor-pointer"
-                  >
-                    <KeyRound className="w-4 h-4" /> Reset
-                  </button>
+                    {u.latestShift && (
+                      <p>
+                        Shift Terakhir:{" "}
+                        <span
+                          className={`font-bold ${
+                            u.latestShift.status === "OPEN"
+                              ? "text-emerald-700"
+                              : "text-[#64748B]"
+                          }`}
+                        >
+                          {u.latestShift.status}
+                        </span>{" "}
+                        ({formatDateTimeId(u.latestShift.startedAt)})
+                      </p>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+
+                {canManageThisUser && (
+                  <div className="flex gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      onClick={() => openEditModal(u)}
+                      className="min-h-[44px] px-3 rounded-xl border-2 border-[#163F5B] bg-white text-[#163F5B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-[#163F5B] hover:text-white cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    <button
+                      onClick={() => handleToggleStatus(u)}
+                      className={`flex-1 min-h-[44px] px-3 rounded-xl border-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        u.status === "ACTIVE"
+                          ? "border-red-200 text-[#C22026] hover:bg-red-50"
+                          : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                      }`}
+                    >
+                      {u.status === "ACTIVE" ? (
+                        <>
+                          <UserX className="w-4 h-4" /> Nonaktif
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="w-4 h-4" /> Aktifkan
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setResetTarget(u);
+                        setNewResetPwd(generateRandomPassword10());
+                        setForceChangeOnNextLogin(false);
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl border-2 border-[#163F5B]/30 text-[#163F5B] text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:border-[#163F5B] cursor-pointer"
+                    >
+                      <KeyRound className="w-4 h-4" /> Password
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Modal Tambah Akun & Driver (Identitas + ID Gerobak + Generate ID Driver) */}
+      {/* Modal Tambah Akun & Driver (Auto-Generate Username + 10-Char Password) */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F293A]/50 p-4 overflow-y-auto">
           <div className="w-full max-w-2xl bg-white border-2 border-[#163F5B] rounded-2xl p-5 sm:p-6 my-8 max-h-[90vh] overflow-y-auto">
@@ -530,7 +739,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                   Onboarding Akun & Identitas Karyawan
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Field identitas wajib menyesuaikan Role yang dipilih.
+                  Username & password acak 10 karakter ter-generate otomatis dan siap diedit kapan saja.
                 </p>
               </div>
               <button
@@ -555,7 +764,20 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                   </label>
                   <select
                     value={selectedRoleId}
-                    onChange={(e) => setSelectedRoleId(e.target.value)}
+                    onChange={(e) => {
+                      const nextRoleId = e.target.value;
+                      setSelectedRoleId(nextRoleId);
+                      const nextRole = roles.find((r) => r.id === nextRoleId);
+                      if (!usernameTouched && fullName.trim()) {
+                        setUsername(
+                          suggestUniqueUsername(
+                            fullName,
+                            nextRole?.code || "user",
+                            users
+                          )
+                        );
+                      }
+                    }}
                     className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-[#163F5B] bg-white font-bold text-[#163F5B]"
                   >
                     {assignableRoles.map((r) => (
@@ -571,8 +793,8 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                       </span>
                       {selectedRole.requiredIdentityFields.map((f) => {
                         const label =
-                          IDENTITY_FIELD_CATALOG.find((c) => c.key === f)?.label ||
-                          f;
+                          IDENTITY_FIELD_CATALOG.find((c) => c.key === f)
+                            ?.label || f;
                         return (
                           <span
                             key={f}
@@ -586,35 +808,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-extrabold uppercase text-[#163F5B] mb-1">
-                    Username Login *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="cth: driver4"
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-slate-300 bg-white focus:border-[#163F5B] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-extrabold uppercase text-[#163F5B] mb-1">
-                    Password Awal *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-slate-300 bg-white focus:border-[#163F5B] focus:outline-none"
-                  />
-                </div>
-
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-extrabold uppercase text-[#163F5B] mb-1">
                     Nama Lengkap *
                   </label>
@@ -622,10 +816,82 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                     type="text"
                     required
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Nama sesuai KTP"
+                    onChange={(e) => handleFullNameChange(e.target.value)}
+                    placeholder="Ketik nama lengkap (otomatis membuat username)"
                     className="w-full min-h-[46px] px-3.5 rounded-xl border-2 border-slate-300 bg-white focus:border-[#163F5B] focus:outline-none"
                   />
+                </div>
+
+                {/* Auto-Generated Credentials Box */}
+                <div className="sm:col-span-2 rounded-xl border-2 border-[#163F5B]/30 bg-[#F8FAFC] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase text-[#163F5B] inline-flex items-center gap-1.5">
+                      <KeyRound className="w-4 h-4 text-[#C22026]" />
+                      Kredensial Login Otomatis (Dapat Diedit)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-[#163F5B] mb-1">
+                        Username Login *
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          required
+                          value={username}
+                          onChange={(e) => {
+                            setUsernameTouched(true);
+                            setUsername(e.target.value.toLowerCase().trim());
+                          }}
+                          placeholder="cth: budi.santoso"
+                          className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-slate-300 bg-white font-mono text-sm font-bold text-[#163F5B] focus:border-[#163F5B] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUsernameTouched(false);
+                            setUsername(
+                              suggestUniqueUsername(
+                                fullName || selectedRole?.code || "user",
+                                selectedRole?.code || "user",
+                                users
+                              )
+                            );
+                          }}
+                          title="Generate username otomatis"
+                          className="min-h-[44px] px-2.5 rounded-xl border border-[#163F5B]/40 bg-white text-[#163F5B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#F7F4ED]"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" /> Auto
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-[#163F5B] mb-1">
+                        Password Random (10 Karakter) *
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          required
+                          minLength={6}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className="flex-1 min-h-[44px] px-3 rounded-xl border-2 border-slate-300 bg-white font-mono text-sm font-extrabold text-[#C22026] focus:border-[#163F5B] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPassword(generateRandomPassword10())}
+                          title="Acak password 10 karakter"
+                          className="min-h-[44px] px-2.5 rounded-xl bg-[#163F5B] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#0F293A]"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" /> Acak
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div>
@@ -669,7 +935,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-xs font-extrabold uppercase text-[#163F5B] mb-1">
                     Alamat Domisili {isFieldRequired("address") ? "*" : ""}
                   </label>
@@ -738,7 +1004,8 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
 
                     <div>
                       <label className="block text-xs font-bold text-[#163F5B] mb-1">
-                        Area Operasional {isFieldRequired("assignedArea") ? "*" : ""}
+                        Area Operasional{" "}
+                        {isFieldRequired("assignedArea") ? "*" : ""}
                       </label>
                       <input
                         type="text"
@@ -789,17 +1056,17 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
         </div>
       )}
 
-      {/* Modal Edit Akun & Driver */}
+      {/* Modal Edit Akun, Username & Password */}
       {editTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F293A]/50 p-4 overflow-y-auto">
           <div className="w-full max-w-2xl bg-white border-2 border-[#163F5B] rounded-2xl p-5 sm:p-6 my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
               <div>
                 <h2 className="text-lg font-extrabold text-[#163F5B]">
-                  Edit Akun & Identitas — @{editTarget.username}
+                  Edit Akun & Password — @{editTarget.username}
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Perbarui identitas, role, ID Gerobak, atau target harian driver.
+                  Perbarui username, password, identitas karyawan, atau ID Gerobak.
                 </p>
               </div>
               <button
@@ -817,6 +1084,72 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
             )}
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
+              {/* Editable Username & Password Section */}
+              <div className="rounded-xl border-2 border-[#163F5B]/30 bg-[#F8FAFC] p-4 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-[#163F5B]">
+                  <KeyRound className="w-4 h-4 text-[#C22026]" />
+                  <span>Kredensial Login (Username & Password)</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-[#163F5B] mb-1">
+                      Username Login *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={editUsername}
+                      onChange={(e) =>
+                        setEditUsername(e.target.value.toLowerCase().trim())
+                      }
+                      className="w-full min-h-[44px] px-3 rounded-xl border-2 border-slate-300 bg-white font-mono text-sm font-bold text-[#163F5B] focus:border-[#163F5B] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#163F5B] mb-1">
+                      Password Akun *
+                    </label>
+                    <div className="flex gap-1.5">
+                      <div className="relative flex-1">
+                        <input
+                          type={showEditPassword ? "text" : "password"}
+                          required
+                          minLength={6}
+                          value={editPassword}
+                          onChange={(e) => setEditPassword(e.target.value)}
+                          className="w-full min-h-[44px] pl-3 pr-9 rounded-xl border-2 border-slate-300 bg-white font-mono text-sm font-extrabold text-[#C22026] focus:border-[#163F5B] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowEditPassword((v) => !v)}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#163F5B] cursor-pointer"
+                        >
+                          {showEditPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditPassword(generateRandomPassword10());
+                          setShowEditPassword(true);
+                        }}
+                        title="Generate password acak 10 karakter"
+                        className="min-h-[44px] px-2.5 rounded-xl bg-[#163F5B] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[#0F293A]"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> 10 Karakter
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-extrabold uppercase text-[#163F5B] mb-1">
@@ -990,26 +1323,48 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
         </div>
       )}
 
-      {/* Modal Reset Password */}
+      {/* Modal Ubah / Generate Password Cepat */}
       {resetTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F293A]/50 p-4">
-          <div className="w-full max-w-md bg-white border-2 border-[#163F5B] rounded-2xl p-6">
-            <h3 className="text-lg font-extrabold text-[#163F5B] mb-1">
-              Reset Password Akun
-            </h3>
-            <p className="text-xs text-[#64748B] mb-4">
-              Reset password untuk <strong>{resetTarget.fullName}</strong> (@
-              {resetTarget.username}).
-            </p>
+          <div className="w-full max-w-md bg-white border-2 border-[#163F5B] rounded-2xl p-6 space-y-4">
+            <div>
+              <h3 className="text-lg font-extrabold text-[#163F5B]">
+                Edit / Generate Password
+              </h3>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Atur password baru untuk <strong>{resetTarget.fullName}</strong>{" "}
+                (@{resetTarget.username}).
+              </p>
+            </div>
             <form onSubmit={handleResetPassword} className="space-y-4">
-              <input
-                type="text"
-                required
-                minLength={6}
-                value={newResetPwd}
-                onChange={(e) => setNewResetPwd(e.target.value)}
-                className="w-full min-h-[48px] px-4 rounded-xl border-2 border-[#163F5B] font-mono font-bold"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={newResetPwd}
+                  onChange={(e) => setNewResetPwd(e.target.value)}
+                  className="flex-1 min-h-[48px] px-4 rounded-xl border-2 border-[#163F5B] font-mono font-extrabold text-[#C22026]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewResetPwd(generateRandomPassword10())}
+                  className="min-h-[48px] px-3.5 rounded-xl bg-[#163F5B] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" /> Acak 10
+                </button>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#475569] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={forceChangeOnNextLogin}
+                  onChange={(e) => setForceChangeOnNextLogin(e.target.checked)}
+                  className="accent-[#163F5B] w-4 h-4"
+                />
+                <span>Wajibkan user mengganti password sendiri saat login</span>
+              </label>
+
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -1022,7 +1377,7 @@ export function HrdDriversClient({ currentRoleCode }: { currentRoleCode: string 
                   type="submit"
                   className="flex-1 min-h-[48px] rounded-xl bg-[#C22026] text-white font-extrabold cursor-pointer"
                 >
-                  Reset Sekarang
+                  Simpan Password
                 </button>
               </div>
             </form>

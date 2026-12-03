@@ -1,10 +1,26 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
+import {
+  decryptManagedPassword,
+  encryptManagedPassword,
+  generateRandomPasswordServer,
+} from "@/lib/credential-crypto";
 import { requirePermission } from "@/lib/api-auth";
-import { PERMISSIONS, parseJsonArray } from "@/lib/permissions";
+import { PERMISSIONS, hasPermission, parseJsonArray } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
+
+function slugifyUsernameBase(fullName: string, fallbackPrefix = "user"): string {
+  const cleaned = fullName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(".");
+  return cleaned || fallbackPrefix;
+}
 
 export async function GET() {
   const auth = await requirePermission([
@@ -14,44 +30,96 @@ export async function GET() {
   ]);
   if (auth.error) return auth.error;
 
+  const isSuperAdmin = auth.session.role.code === "SUPER_ADMIN";
+  const canManageCredentials =
+    isSuperAdmin ||
+    hasPermission(auth.session.role.permissions, PERMISSIONS.HRD_MANAGE) ||
+    hasPermission(auth.session.role.permissions, PERMISSIONS.USERS_MANAGE);
+
   const users = await prisma.user.findMany({
     orderBy: [{ createdAt: "desc" }],
-    include: {
-      role: true,
+    select: {
+      id: true,
+      username: true,
+      passwordEncrypted: true,
+      fullName: true,
+      nik: true,
+      phone: true,
+      address: true,
+      joinDate: true,
+      status: true,
+      mustChangePassword: true,
+      createdAt: true,
+      role: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          permissions: true,
+        },
+      },
       driverProfile: {
-        include: {
-          cart: true,
-          qrisProfile: true,
+        select: {
+          id: true,
+          driverCode: true,
+          assignedArea: true,
+          dailyTarget: true,
+          cart: {
+            select: {
+              id: true,
+              cartCode: true,
+              cartName: true,
+            },
+          },
+          qrisProfile: {
+            select: {
+              id: true,
+              label: true,
+              merchantName: true,
+            },
+          },
         },
       },
       shifts: {
         orderBy: { startedAt: "desc" },
         take: 1,
+        select: {
+          status: true,
+          startedAt: true,
+          endedAt: true,
+        },
       },
     },
   });
 
   return NextResponse.json({
-    users: users.map((u) => ({
-      id: u.id,
-      username: u.username,
-      fullName: u.fullName,
-      nik: u.nik,
-      phone: u.phone,
-      address: u.address,
-      joinDate: u.joinDate,
-      status: u.status,
-      mustChangePassword: u.mustChangePassword,
-      createdAt: u.createdAt,
-      role: {
-        id: u.role.id,
-        code: u.role.code,
-        name: u.role.name,
-        permissions: parseJsonArray(u.role.permissions),
-      },
-      driverProfile: u.driverProfile,
-      latestShift: u.shifts[0] ?? null,
-    })),
+    users: users.map((u) => {
+      const canSeeThisUserPwd =
+        canManageCredentials && (isSuperAdmin || u.role.code !== "SUPER_ADMIN");
+      return {
+        id: u.id,
+        username: u.username,
+        managedPassword: canSeeThisUserPwd
+          ? decryptManagedPassword(u.passwordEncrypted)
+          : null,
+        fullName: u.fullName,
+        nik: u.nik,
+        phone: u.phone,
+        address: u.address,
+        joinDate: u.joinDate,
+        status: u.status,
+        mustChangePassword: u.mustChangePassword,
+        createdAt: u.createdAt,
+        role: {
+          id: u.role.id,
+          code: u.role.code,
+          name: u.role.name,
+          permissions: parseJsonArray(u.role.permissions),
+        },
+        driverProfile: u.driverProfile,
+        latestShift: u.shifts[0] ?? null,
+      };
+    }),
   });
 }
 
@@ -64,15 +132,17 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const username = String(body.username ?? "").trim();
-    const password = String(body.password ?? "");
+    const rawUsername = String(body.username ?? "")
+      .trim()
+      .toLowerCase();
+    const rawPassword = String(body.password ?? "").trim();
     const fullName = String(body.fullName ?? "").trim();
     const nik = body.nik ? String(body.nik).trim() : null;
     const phone = body.phone ? String(body.phone).trim() : null;
     const address = body.address ? String(body.address).trim() : null;
     const joinDate = body.joinDate ? new Date(String(body.joinDate)) : new Date();
     const roleId = String(body.roleId ?? "");
-    const mustChangePassword = Boolean(body.mustChangePassword ?? true);
+    const mustChangePassword = Boolean(body.mustChangePassword ?? false);
 
     // Driver / field identity fields
     const requestedDriverCode = body.driverCode
@@ -84,16 +154,9 @@ export async function POST(request: Request) {
       : null;
     const dailyTarget = Number(body.dailyTarget ?? 500000);
 
-    if (!username || !password || !fullName || !roleId) {
+    if (!fullName || !roleId) {
       return NextResponse.json(
-        { error: "Username, password, nama lengkap, dan role wajib diisi." },
-        { status: 400 }
-      );
-    }
-
-    if (password.length < 6) {
-      return NextResponse.json(
-        { error: "Password minimal 6 karakter." },
+        { error: "Nama lengkap dan role wajib diisi." },
         { status: 400 }
       );
     }
@@ -113,11 +176,35 @@ export async function POST(request: Request) {
       );
     }
 
-    const existingUser = await prisma.user.findUnique({ where: { username } });
-    if (existingUser) {
+    // Auto-generate username if omitted, or validate uniqueness if provided
+    let finalUsername = rawUsername;
+    if (!finalUsername) {
+      const base = slugifyUsernameBase(fullName, role.code.toLowerCase());
+      let candidate = base;
+      let suffix = 1;
+      // Find unused username
+      while (await prisma.user.findUnique({ where: { username: candidate } })) {
+        suffix += 1;
+        candidate = `${base}${suffix}`;
+      }
+      finalUsername = candidate;
+    } else {
+      const existingUser = await prisma.user.findUnique({
+        where: { username: finalUsername },
+      });
+      if (existingUser) {
+        return NextResponse.json(
+          { error: `Username "${finalUsername}" sudah digunakan.` },
+          { status: 409 }
+        );
+      }
+    }
+
+    const finalPassword = rawPassword || generateRandomPasswordServer(10);
+    if (finalPassword.length < 6) {
       return NextResponse.json(
-        { error: `Username "${username}" sudah digunakan.` },
-        { status: 409 }
+        { error: "Password minimal 6 karakter." },
+        { status: 400 }
       );
     }
 
@@ -202,13 +289,15 @@ export async function POST(request: Request) {
       }
     }
 
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await hashPassword(finalPassword);
+    const passwordEncrypted = encryptManagedPassword(finalPassword);
 
     const createdUser = await prisma.$transaction(async (tx) => {
       const u = await tx.user.create({
         data: {
-          username,
+          username: finalUsername,
           passwordHash,
+          passwordEncrypted,
           fullName,
           nik,
           phone,
@@ -252,7 +341,17 @@ export async function POST(request: Request) {
       return u;
     });
 
-    return NextResponse.json({ user: createdUser }, { status: 201 });
+    return NextResponse.json(
+      {
+        user: {
+          id: createdUser.id,
+          username: createdUser.username,
+          fullName: createdUser.fullName,
+          managedPassword: finalPassword,
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Create user error:", err);
     return NextResponse.json(

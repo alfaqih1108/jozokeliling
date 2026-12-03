@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/auth";
+import { encryptManagedPassword } from "@/lib/credential-crypto";
 import { requireAuth } from "@/lib/api-auth";
 import { getDefaultHomeRoute } from "@/lib/permissions";
 
@@ -33,9 +34,10 @@ export async function POST(request: Request) {
     }
 
     const passwordHash = await hashPassword(newPassword);
+    const passwordEncrypted = encryptManagedPassword(newPassword);
     await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash, mustChangePassword: false },
+      data: { passwordHash, passwordEncrypted, mustChangePassword: false },
     });
 
     await prisma.auditLog.create({
