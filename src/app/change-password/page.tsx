@@ -33,6 +33,11 @@ export default function ChangePasswordPage() {
         setError(data.error || "Gagal mengganti password.");
         return;
       }
+      try {
+        sessionStorage.setItem("jozo_driver_greeting", "1");
+      } catch {
+        // ignore storage restrictions
+      }
       router.push(data.redirectTo || "/");
       router.refresh();
     } catch {

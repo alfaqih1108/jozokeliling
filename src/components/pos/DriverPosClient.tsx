@@ -125,6 +125,7 @@ export function DriverPosClient({
   const [loading, setLoading] = useState(!initialBundle);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [welcomeModalOpen, setWelcomeModalOpen] = useState(false);
 
   // Filters
   const [selectedCategory, setSelectedCategory] = useState("Semua");
@@ -202,6 +203,18 @@ export function DriverPosClient({
       setLoading(false);
     }
   }, [fetchPosBundle]);
+
+  useEffect(() => {
+    try {
+      const shouldGreet = sessionStorage.getItem("jozo_driver_greeting");
+      if (shouldGreet === "1" && session.role.code === "DRIVER") {
+        sessionStorage.removeItem("jozo_driver_greeting");
+        setWelcomeModalOpen(true);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [session.role.code]);
 
   useEffect(() => {
     if (initialBundle) return;
@@ -1547,6 +1560,44 @@ export function DriverPosClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Driver Post-Login Greeting Modal */}
+      {welcomeModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F293A]/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm bg-white border-2 border-[#163F5B] rounded-3xl shadow-[6px_6px_0px_0px_#163F5B] p-6 text-center space-y-4">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#F7F4ED] border-2 border-[#163F5B] flex items-center justify-center">
+              <JozoSparkle className="w-8 h-8" color="#C22026" />
+            </div>
+
+            {driverProfile && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#163F5B]/10 text-[#163F5B] font-mono text-[11px] font-extrabold">
+                <Truck className="w-3.5 h-3.5 text-[#C22026]" />
+                {driverProfile.driverCode}
+                {driverProfile.cart?.cartCode
+                  ? ` • ${driverProfile.cart.cartCode}`
+                  : ""}
+              </span>
+            )}
+
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-extrabold text-[#163F5B]">
+                Halo, {session.fullName}!
+              </h2>
+              <p className="text-sm font-semibold text-[#475569] leading-relaxed">
+                Semoga hari ini lancar, jangan lupa awali dengan berdoa.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setWelcomeModalOpen(false)}
+              className="w-full min-h-[50px] rounded-2xl bg-[#C22026] text-white font-extrabold text-sm shadow-sm hover:bg-[#a61b20] active:scale-[0.98] transition-all cursor-pointer"
+            >
+              Siap, Bismillah Mulai!
+            </button>
           </div>
         </div>
       )}

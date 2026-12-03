@@ -125,6 +125,7 @@ export function SalesDashboardClient({
     kpis && kpis.totalRevenue > 0
       ? Math.round((kpis.qrisRevenue / kpis.totalRevenue) * 100)
       : 0;
+  const cashPct = kpis && kpis.totalRevenue > 0 ? 100 - qrisPct : 0;
 
   return (
     <div className="space-y-6">
@@ -204,6 +205,14 @@ export function SalesDashboardClient({
           <p className="text-xs text-[#64748B] mt-1">
             <strong>{qrisPct}%</strong> dari omzet ({kpis?.qrisCount ?? 0} trx)
           </p>
+          <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-[#64748B]">
+              Tunai ({kpis?.cashCount ?? 0} trx • {cashPct}%)
+            </span>
+            <span className="font-extrabold text-[#163F5B]">
+              {kpis ? formatRupiah(kpis.cashRevenue) : "-"}
+            </span>
+          </div>
         </div>
 
         <div className="rounded-2xl border-2 border-[#163F5B]/25 bg-white p-4">

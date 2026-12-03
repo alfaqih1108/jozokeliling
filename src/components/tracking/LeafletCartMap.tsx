@@ -11,7 +11,9 @@ export interface CartMarkerData {
   cartName: string;
   trackingStatus: "MOVING" | "IDLE" | "OFFLINE";
   cartRevenueToday: number;
+  cartOrderCountToday?: number;
   driver: {
+    driverProfileId?: string;
     fullName: string;
     driverCode: string;
     assignedArea: string | null;
@@ -46,22 +48,44 @@ export interface SalesPin {
   createdAt: string;
 }
 
+export interface TopSpotMarker {
+  centerLat: number;
+  centerLng: number;
+  shortArea: string;
+  totalRevenue: number;
+  orderCount: number;
+  topDriverName: string;
+  topCartCode: string;
+}
+
 export default function LeafletCartMap({
   carts,
   routePoints,
   salesPins,
   selectedCartId,
   showSalesPins,
+  topSpot,
+  focusTarget,
+  onSelectCart,
 }: {
   carts: CartMarkerData[];
   routePoints: RoutePoint[];
   salesPins: SalesPin[];
   selectedCartId: string;
   showSalesPins: boolean;
+  topSpot?: TopSpotMarker | null;
+  focusTarget?: { lat: number; lng: number; seq: number } | null;
+  onSelectCart?: (cartId: string) => void;
 }) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const didInitialFitRef = useRef(false);
+  const onSelectCartRef = useRef(onSelectCart);
+
+  useEffect(() => {
+    onSelectCartRef.current = onSelectCart;
+  }, [onSelectCart]);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
@@ -147,6 +171,26 @@ export default function LeafletCartMap({
       }
     }
 
+    // Highlight #1 Top Sales Hotspot on map
+    if (topSpot) {
+      L.circleMarker([topSpot.centerLat, topSpot.centerLng], {
+        radius: 16,
+        color: "#C22026",
+        fillColor: "#F59E0B",
+        fillOpacity: 0.28,
+        weight: 2.5,
+      })
+        .bindPopup(
+          `<div style="font-family:sans-serif;font-size:12px;min-width:190px;">
+            <strong style="color:#C22026;">★ TITIK SALES TERTINGGI #1</strong><br/>
+            Area: <strong>${topSpot.shortArea}</strong><br/>
+            Total Omzet: <strong style="color:#163F5B;">${formatRupiah(topSpot.totalRevenue)}</strong> (${topSpot.orderCount} trx)<br/>
+            Driver Utama: <strong>${topSpot.topDriverName}</strong> (${topSpot.topCartCode})
+          </div>`
+        )
+        .addTo(group);
+    }
+
     // Draw cart pins
     for (const cart of carts) {
       if (!cart.latestLocation) continue;
@@ -176,12 +220,16 @@ export default function LeafletCartMap({
           display:inline-flex;
           align-items:center;
           gap:4px;
+          cursor:pointer;
         ">${cart.cartCode}</div>`,
         iconSize: [74, 28],
         iconAnchor: [37, 14],
       });
 
       const marker = L.marker([latitude, longitude], { icon });
+      marker.on("click", () => {
+        onSelectCartRef.current?.(cart.cartId);
+      });
       marker.bindPopup(
         `<div style="font-family:sans-serif;font-size:12px;min-width:190px;">
           <strong style="color:#163F5B;font-size:13px;">${cart.cartCode} — ${cart.cartName}</strong><br/>
@@ -194,11 +242,18 @@ export default function LeafletCartMap({
       marker.addTo(group);
     }
 
-    if (boundsPoints.length > 0) {
+    if (!didInitialFitRef.current && boundsPoints.length > 0) {
+      didInitialFitRef.current = true;
       const bounds = L.latLngBounds(boundsPoints);
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
     }
-  }, [carts, routePoints, salesPins, selectedCartId, showSalesPins]);
+  }, [carts, routePoints, salesPins, selectedCartId, showSalesPins, topSpot]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusTarget) return;
+    map.flyTo([focusTarget.lat, focusTarget.lng], 16, { duration: 0.65 });
+  }, [focusTarget]);
 
   return (
     <div

@@ -122,6 +122,12 @@ export default function LoginPage() {
         return;
       }
 
+      try {
+        sessionStorage.setItem("jozo_driver_greeting", "1");
+      } catch {
+        // ignore storage restrictions
+      }
+
       window.location.assign(data.redirectTo || "/");
     } catch {
       setErrorMsg("Koneksi bermasalah. Coba lagi.");
