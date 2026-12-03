@@ -3,15 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { buildSampleEmvcoQris, validateQrisPayload } from "@/lib/qris";
+import { getWibDayBounds } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requirePermission([
     PERMISSIONS.QRIS_MANAGE,
     PERMISSIONS.FINANCE_VIEW,
   ]);
   if (auth.error) return auth.error;
+
+  const { searchParams } = new URL(request.url);
+  const dateParam = searchParams.get("date");
+  const { dateStr, startUtc, endUtc } = getWibDayBounds(dateParam || undefined);
 
   const qrisProfiles = await prisma.qrisProfile.findMany({
     orderBy: { label: "asc" },
@@ -24,7 +29,7 @@ export async function GET() {
       },
       orders: {
         where: { paymentMethod: "QRIS", paymentStatus: "PAID" },
-        select: { totalAmount: true },
+        select: { totalAmount: true, createdAt: true },
       },
     },
   });
@@ -51,11 +56,19 @@ export async function GET() {
   });
 
   return NextResponse.json({
-    qrisProfiles: qrisProfiles.map((q) => ({
-      ...q,
-      totalPaidAmount: q.orders.reduce((sum, o) => sum + o.totalAmount, 0),
-      totalPaidCount: q.orders.length,
-    })),
+    selectedDate: dateStr,
+    qrisProfiles: qrisProfiles.map((q) => {
+      const dailyOrders = q.orders.filter(
+        (o) => o.createdAt >= startUtc && o.createdAt <= endUtc
+      );
+      return {
+        ...q,
+        dailyPaidAmount: dailyOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+        dailyPaidCount: dailyOrders.length,
+        totalPaidAmount: q.orders.reduce((sum, o) => sum + o.totalAmount, 0),
+        totalPaidCount: q.orders.length,
+      };
+    }),
     drivers,
     editLogs,
   });

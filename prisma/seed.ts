@@ -582,9 +582,13 @@ async function main() {
         const coord = route[oIdx % route.length];
         const orderTime = new Date(now.getTime() - (3 - oIdx) * 50 * 60 * 1000);
 
+        const wibCompactDate = getOperationalDateWib(orderTime)
+          .slice(2)
+          .replace(/-/g, "");
+
         await prisma.order.create({
           data: {
-            orderNumber: `JLG-${now.toISOString().slice(2, 10).replace(/-/g, "")}-${dIdx + 1}${oIdx + 1}`,
+            orderNumber: `JLG-${wibCompactDate}-${dIdx + 1}${oIdx + 1}`,
             shiftId: shift.id,
             driverProfileId: drv.driverProfileId,
             qrisProfileId: paymentMethod === "QRIS" ? drv.qrisProfileId : null,
@@ -620,6 +624,24 @@ async function main() {
               ],
             },
           },
+        });
+        await prisma.cartDailyStock.updateMany({
+          where: {
+            stockDate: getOperationalDateWib(orderTime),
+            cartId: drv.cartId,
+            productId: p1.id,
+            variantKey: "Ice",
+          },
+          data: { remainingQty: { decrement: qty1 } },
+        });
+        await prisma.cartDailyStock.updateMany({
+          where: {
+            stockDate: getOperationalDateWib(orderTime),
+            cartId: drv.cartId,
+            productId: p2.id,
+            variantKey: "Ice",
+          },
+          data: { remainingQty: { decrement: qty2 } },
         });
       }
     }

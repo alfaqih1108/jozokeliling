@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { getOperationalDateWib } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -113,17 +114,78 @@ export async function POST(request: Request) {
           : null;
       const notes = body.notes ? String(body.notes).trim() : null;
 
-      const closed = await prisma.shift.update({
-        where: { id: openShift.id },
-        data: {
-          status: "CLOSED",
-          endedAt: new Date(),
-          closingCashReported,
-          notes,
-        },
+      const result = await prisma.$transaction(async (tx) => {
+        // Auto-cancel any unpaid PENDING QRIS orders on this shift and restore reserved stock
+        const pendingOrders = await tx.order.findMany({
+          where: { shiftId: openShift.id, paymentStatus: "PENDING" },
+          include: { items: true, driverProfile: true },
+        });
+
+        for (const pending of pendingOrders) {
+          const cartId = pending.driverProfile.cartId || openShift.cartId;
+          const stockDate = getOperationalDateWib(pending.createdAt);
+          if (cartId) {
+            for (const item of pending.items) {
+              const vk = item.variantNotes?.split("•")[0]?.trim() || "ALL";
+              let stockRow = await tx.cartDailyStock.findUnique({
+                where: {
+                  stockDate_cartId_productId_variantKey: {
+                    stockDate,
+                    cartId,
+                    productId: item.productId,
+                    variantKey: vk,
+                  },
+                },
+              });
+              if (!stockRow && vk !== "ALL") {
+                stockRow = await tx.cartDailyStock.findUnique({
+                  where: {
+                    stockDate_cartId_productId_variantKey: {
+                      stockDate,
+                      cartId,
+                      productId: item.productId,
+                      variantKey: "ALL",
+                    },
+                  },
+                });
+              }
+              if (stockRow) {
+                await tx.cartDailyStock.update({
+                  where: { id: stockRow.id },
+                  data: {
+                    remainingQty: Math.min(
+                      stockRow.initialQty,
+                      stockRow.remainingQty + item.quantity
+                    ),
+                  },
+                });
+              }
+            }
+          }
+
+          await tx.order.update({
+            where: { id: pending.id },
+            data: { paymentStatus: "CANCELLED" },
+          });
+        }
+
+        const closed = await tx.shift.update({
+          where: { id: openShift.id },
+          data: {
+            status: "CLOSED",
+            endedAt: new Date(),
+            closingCashReported,
+            notes,
+          },
+        });
+
+        return { closed, autoCancelledCount: pendingOrders.length };
       });
 
-      return NextResponse.json({ shift: closed });
+      return NextResponse.json({
+        shift: result.closed,
+        autoCancelledPendingOrders: result.autoCancelledCount,
+      });
     }
 
     return NextResponse.json({ error: "Aksi shift tidak dikenal." }, { status: 400 });

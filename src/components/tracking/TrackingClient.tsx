@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { Navigation, Radio, RefreshCw, Truck } from "lucide-react";
-import { formatRupiah, formatTimeId } from "@/lib/format";
+import { formatRupiah, formatTimeId, getOperationalDateWib } from "@/lib/format";
 import type {
   CartMarkerData,
   RoutePoint,
@@ -25,7 +25,7 @@ export function TrackingClient() {
   const [routePoints, setRoutePoints] = useState<RoutePoint[]>([]);
   const [salesPins, setSalesPins] = useState<SalesPin[]>([]);
   const [showSalesPins, setShowSalesPins] = useState(true);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getOperationalDateWib());
   const [loading, setLoading] = useState(true);
 
   const fetchTrackingData = useCallback(async () => {

@@ -25,6 +25,7 @@ import {
 import { formatRupiah, formatTimeId } from "@/lib/format";
 
 interface DashboardSummary {
+  periodDays: number;
   kpis: {
     totalRevenue: number;
     totalOrders: number;
@@ -47,10 +48,12 @@ interface DashboardSummary {
     qrisLabel: string;
     qrisMerchant: string;
     dailyTarget: number;
+    periodTarget: number;
     isShiftOpen: boolean;
     qrisRevenue: number;
     cashRevenue: number;
     totalRevenue: number;
+    todayRevenue: number;
     orderCount: number;
     cupCount: number;
   }[];
@@ -251,14 +254,14 @@ export function SalesDashboardClient() {
 
         <div className="lg:col-span-5 rounded-2xl border-2 border-[#163F5B]/20 bg-white p-4 sm:p-5">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#163F5B] mb-4">
-            Jam Ramai Transaksi (Peak Hours)
+            Jam Ramai Transaksi (Peak Hours WIB)
           </h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={data?.peakHours || []}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="hour" tick={{ fontSize: 10, fill: "#163F5B" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748B" }} />
                 <Tooltip />
                 <Bar dataKey="orders" name="Transaksi" fill="#C22026" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -290,14 +293,25 @@ export function SalesDashboardClient() {
                 <th className="py-3 px-4 text-right">Omzet QRIS</th>
                 <th className="py-3 px-4 text-right">Tunai</th>
                 <th className="py-3 px-4 text-right">Total Omzet</th>
-                <th className="py-3 px-4">Target Harian</th>
+                <th className="py-3 px-4">
+                  {range === "today"
+                    ? "Target Harian"
+                    : range === "30d"
+                    ? "Target 30 Hari"
+                    : "Target 7 Hari"}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {(data?.leaderboard || []).map((drv) => {
-                const pct = Math.min(
-                  100,
-                  Math.round((drv.totalRevenue / Math.max(1, drv.dailyTarget)) * 100)
+                const targetDenom = Math.max(
+                  1,
+                  drv.periodTarget || drv.dailyTarget
+                );
+                const rawPct = Math.round((drv.totalRevenue / targetDenom) * 100);
+                const barWidth = Math.min(100, rawPct);
+                const todayPct = Math.round(
+                  (drv.todayRevenue / Math.max(1, drv.dailyTarget)) * 100
                 );
                 return (
                   <tr key={drv.driverProfileId} className="hover:bg-[#F7F4ED]/50">
@@ -335,19 +349,28 @@ export function SalesDashboardClient() {
                     <td className="py-3.5 px-4 text-right font-extrabold text-[#C22026]">
                       {formatRupiah(drv.totalRevenue)}
                     </td>
-                    <td className="py-3.5 px-4 min-w-[160px]">
+                    <td className="py-3.5 px-4 min-w-[185px]">
                       <div className="flex justify-between text-[11px] font-bold mb-1">
-                        <span>{pct}%</span>
+                        <span>{rawPct}%</span>
                         <span className="text-[#64748B]">
-                          {formatRupiah(drv.dailyTarget)}
+                          {formatRupiah(drv.periodTarget || drv.dailyTarget)}
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
                         <div
                           className="h-full bg-[#C22026] rounded-full"
-                          style={{ width: `${pct}%` }}
+                          style={{ width: `${barWidth}%` }}
                         />
                       </div>
+                      {range !== "today" && (
+                        <p className="text-[10px] text-[#64748B] mt-1">
+                          Hari ini:{" "}
+                          <strong className="text-[#163F5B]">
+                            {formatRupiah(drv.todayRevenue)}
+                          </strong>{" "}
+                          / {formatRupiah(drv.dailyTarget)} ({todayPct}%)
+                        </p>
+                      )}
                     </td>
                   </tr>
                 );

@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
+import {
+  formatShortDateWib,
+  getOperationalDateWib,
+  getWibDateWindow,
+  getWibHour,
+} from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -14,24 +20,15 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const range = searchParams.get("range") || "7d"; // today, 7d, 30d
+  const periodDays = range === "today" ? 1 : range === "30d" ? 30 : 7;
 
-  const now = new Date();
-  const startDate = new Date(now);
-  if (range === "today") {
-    startDate.setHours(0, 0, 0, 0);
-  } else if (range === "30d") {
-    startDate.setDate(startDate.getDate() - 29);
-    startDate.setHours(0, 0, 0, 0);
-  } else {
-    startDate.setDate(startDate.getDate() - 6);
-    startDate.setHours(0, 0, 0, 0);
-  }
+  const { startUtc, endUtc, todayStartUtc, dateKeys } = getWibDateWindow(periodDays);
 
   const [orders, drivers, openShifts] = await Promise.all([
     prisma.order.findMany({
       where: {
         paymentStatus: "PAID",
-        createdAt: { gte: startDate },
+        createdAt: { gte: startUtc, lte: endUtc },
       },
       include: {
         items: true,
@@ -68,7 +65,23 @@ export async function GET(request: Request) {
   let cashCount = 0;
   let totalCups = 0;
 
-  const dailyMap = new Map<string, { date: string; qris: number; cash: number; total: number; orders: number }>();
+  // Pre-seed full WIB date window so 7d/30d charts show true daily timeline
+  const dailyMap = new Map<
+    string,
+    { dateKey: string; date: string; qris: number; cash: number; total: number; orders: number }
+  >();
+  for (const dk of dateKeys) {
+    dailyMap.set(dk, {
+      dateKey: dk,
+      date: formatShortDateWib(new Date(`${dk}T12:00:00+07:00`)),
+      qris: 0,
+      cash: 0,
+      total: 0,
+      orders: 0,
+    });
+  }
+
+  // Pre-seed operational WIB hours (06:00 - 21:00)
   const hourlyMap = new Map<number, { hour: string; revenue: number; orders: number }>();
   for (let h = 6; h <= 21; h++) {
     hourlyMap.set(h, { hour: `${String(h).padStart(2, "0")}:00`, revenue: 0, orders: 0 });
@@ -85,10 +98,12 @@ export async function GET(request: Request) {
       qrisLabel: string;
       qrisMerchant: string;
       dailyTarget: number;
+      periodTarget: number;
       isShiftOpen: boolean;
       qrisRevenue: number;
       cashRevenue: number;
       totalRevenue: number;
+      todayRevenue: number;
       orderCount: number;
       cupCount: number;
     }
@@ -103,10 +118,12 @@ export async function GET(request: Request) {
       qrisLabel: d.qrisProfile?.label ?? "Belum Ditautkan",
       qrisMerchant: d.qrisProfile?.merchantName ?? "-",
       dailyTarget: d.dailyTarget,
+      periodTarget: d.dailyTarget * periodDays,
       isShiftOpen: activeShiftUserIds.has(d.userId),
       qrisRevenue: 0,
       cashRevenue: 0,
       totalRevenue: 0,
+      todayRevenue: 0,
       orderCount: 0,
       cupCount: 0,
     });
@@ -125,12 +142,10 @@ export async function GET(request: Request) {
     const orderCups = order.items.reduce((s, item) => s + item.quantity, 0);
     totalCups += orderCups;
 
-    const dayKey = new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "short",
-    }).format(order.createdAt);
-    const dayEntry = dailyMap.get(dayKey) ?? {
-      date: dayKey,
+    const dateKey = getOperationalDateWib(order.createdAt);
+    const dayEntry = dailyMap.get(dateKey) ?? {
+      dateKey,
+      date: formatShortDateWib(order.createdAt),
       qris: 0,
       cash: 0,
       total: 0,
@@ -140,9 +155,9 @@ export async function GET(request: Request) {
     else dayEntry.cash += order.totalAmount;
     dayEntry.total += order.totalAmount;
     dayEntry.orders += 1;
-    dailyMap.set(dayKey, dayEntry);
+    dailyMap.set(dateKey, dayEntry);
 
-    const hr = order.createdAt.getHours();
+    const hr = getWibHour(order.createdAt);
     const hrEntry = hourlyMap.get(hr) ?? {
       hour: `${String(hr).padStart(2, "0")}:00`,
       revenue: 0,
@@ -168,6 +183,9 @@ export async function GET(request: Request) {
       if (order.paymentMethod === "QRIS") drvStat.qrisRevenue += order.totalAmount;
       else drvStat.cashRevenue += order.totalAmount;
       drvStat.totalRevenue += order.totalAmount;
+      if (order.createdAt >= todayStartUtc) {
+        drvStat.todayRevenue += order.totalAmount;
+      }
       drvStat.orderCount += 1;
       drvStat.cupCount += orderCups;
     }
@@ -181,8 +199,22 @@ export async function GET(request: Request) {
   );
 
   const topProducts = Array.from(productMap.values())
-    .sort((a, b) => b.qty - a.qty)
+    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
     .slice(0, 8);
+
+  const peakHours = Array.from(hourlyMap.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([, val]) => val);
+
+  const dailyTrend = Array.from(dailyMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, val]) => ({
+      date: val.date,
+      qris: val.qris,
+      cash: val.cash,
+      total: val.total,
+      orders: val.orders,
+    }));
 
   const recentOrders = [...orders]
     .reverse()
@@ -201,6 +233,7 @@ export async function GET(request: Request) {
     }));
 
   return NextResponse.json({
+    periodDays,
     kpis: {
       totalRevenue,
       totalOrders,
@@ -213,8 +246,8 @@ export async function GET(request: Request) {
       activeDriversCount: activeShiftUserIds.size,
       totalDriversCount: drivers.length,
     },
-    dailyTrend: Array.from(dailyMap.values()),
-    peakHours: Array.from(hourlyMap.values()),
+    dailyTrend,
+    peakHours,
     leaderboard,
     topProducts,
     recentOrders,

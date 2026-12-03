@@ -14,7 +14,11 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { formatDateTimeId, formatRupiah } from "@/lib/format";
+import {
+  formatDateTimeId,
+  formatRupiah,
+  getOperationalDateWib,
+} from "@/lib/format";
 import { compressImageFile } from "@/lib/image-upload";
 
 interface QrisProfileRow {
@@ -29,6 +33,8 @@ interface QrisProfileRow {
   lastEditedByName: string | null;
   lastEditedAt: string | null;
   lastEditNote: string | null;
+  dailyPaidAmount: number;
+  dailyPaidCount: number;
   totalPaidAmount: number;
   totalPaidCount: number;
   driverProfile: {
@@ -60,6 +66,9 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [editLogs, setEditLogs] = useState<EditLogItem[]>([]);
   const [qrPreviews, setQrPreviews] = useState<Record<string, string>>({});
+  const [settlementDate, setSettlementDate] = useState(() =>
+    getOperationalDateWib()
+  );
   const [loading, setLoading] = useState(true);
 
   // Create form
@@ -87,8 +96,11 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
     null
   );
 
-  const fetchQrisData = useCallback(async () => {
-    const res = await fetch("/api/qris", { cache: "no-store" });
+  const fetchQrisData = useCallback(async (dateVal: string) => {
+    const params = new URLSearchParams({ date: dateVal });
+    const res = await fetch(`/api/qris?${params.toString()}`, {
+      cache: "no-store",
+    });
     const data = await res.json();
     const rows: QrisProfileRow[] = data.qrisProfiles || [];
     const previews: Record<string, string> = {};
@@ -112,22 +124,26 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
     };
   }, []);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const result = await fetchQrisData();
-      setQrisList(result.rows);
-      setDrivers(result.drivers);
-      setEditLogs(result.editLogs);
-      setQrPreviews(result.previews);
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchQrisData]);
+  const loadData = useCallback(
+    async (dateVal = settlementDate) => {
+      setLoading(true);
+      try {
+        const result = await fetchQrisData(dateVal);
+        setQrisList(result.rows);
+        setDrivers(result.drivers);
+        setEditLogs(result.editLogs);
+        setQrPreviews(result.previews);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [fetchQrisData, settlementDate]
+  );
 
   useEffect(() => {
     let active = true;
-    fetchQrisData()
+    setLoading(true);
+    fetchQrisData(settlementDate)
       .then((result) => {
         if (active) {
           setQrisList(result.rows);
@@ -142,7 +158,7 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
     return () => {
       active = false;
     };
-  }, [fetchQrisData]);
+  }, [fetchQrisData, settlementDate]);
 
   async function handleQrisPhotoUpload(
     e: React.ChangeEvent<HTMLInputElement>,
@@ -270,22 +286,28 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
 
   function handleExportCsv() {
     const headers = [
+      "Tanggal Rekonsiliasi (WIB)",
       "Label QRIS",
       "Merchant Name",
       "NMID",
       "Driver Code",
       "Driver Name",
       "ID Gerobak",
-      "Jumlah Transaksi QRIS",
-      "Total Settlement QRIS (IDR)",
+      "Transaksi Tanggal Ini",
+      "Settlement Tanggal Ini (IDR)",
+      "Total Transaksi Akumulasi",
+      "Total Settlement Akumulasi (IDR)",
     ];
     const rows = qrisList.map((q) => [
+      settlementDate,
       q.label,
       q.merchantName,
       q.nmid || "-",
       q.driverProfile?.driverCode || "Belum Ditautkan",
       q.driverProfile?.user.fullName || "-",
       q.driverProfile?.cart?.cartCode || "-",
+      String(q.dailyPaidCount ?? 0),
+      String(q.dailyPaidAmount ?? 0),
       String(q.totalPaidCount),
       String(q.totalPaidAmount),
     ]);
@@ -296,10 +318,19 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `rekonsiliasi-qris-jozo-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `rekonsiliasi-qris-jozo-${settlementDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  const dailyGrandTotal = qrisList.reduce(
+    (sum, q) => sum + (q.dailyPaidAmount ?? 0),
+    0
+  );
+  const dailyGrandCount = qrisList.reduce(
+    (sum, q) => sum + (q.dailyPaidCount ?? 0),
+    0
+  );
 
   return (
     <div className="space-y-6">
@@ -316,22 +347,37 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
       )}
 
       {/* Summary & Export */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F7F4ED] border-2 border-[#163F5B] rounded-2xl p-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#F7F4ED] border-2 border-[#163F5B] rounded-2xl p-4">
         <div>
           <p className="text-xs font-extrabold uppercase text-[#163F5B]">
             Aturan Ketat 1 Driver = 1 QRIS Berbeda
           </p>
           <p className="text-xs text-[#64748B] mt-0.5">
-            Setiap profil QRIS hanya dapat terhubung ke 1 akun driver aktif, dapat diedit/diganti kapan saja beserta riwayat log edit.
+            Total Settlement QRIS tanggal <strong>{settlementDate}</strong>:{" "}
+            <strong className="text-[#C22026]">
+              {formatRupiah(dailyGrandTotal)}
+            </strong>{" "}
+            ({dailyGrandCount} trx lunas).
           </p>
         </div>
-        <button
-          onClick={handleExportCsv}
-          className="min-h-[46px] px-4 rounded-xl bg-[#163F5B] text-white font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
-        >
-          <Download className="w-4 h-4" />
-          <span>Ekspor Rekonsiliasi CSV</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div>
+            <label className="sr-only">Tanggal Rekonsiliasi</label>
+            <input
+              type="date"
+              value={settlementDate}
+              onChange={(e) => setSettlementDate(e.target.value)}
+              className="min-h-[46px] px-3.5 rounded-xl border-2 border-[#163F5B] bg-white text-xs font-extrabold text-[#163F5B]"
+            />
+          </div>
+          <button
+            onClick={handleExportCsv}
+            className="min-h-[46px] px-4 rounded-xl bg-[#163F5B] text-white font-bold text-xs inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
+          >
+            <Download className="w-4 h-4" />
+            <span>Ekspor Rekonsiliasi CSV</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -513,13 +559,21 @@ export function QrisManagerClient({ canEdit }: { canEdit: boolean }) {
                     <p className="text-[11px] font-mono text-[#64748B]">
                       NMID: {q.nmid || "-"} • {q.mode === "IMAGE_STATIC" ? "Statis Foto" : "EMVCo"}
                     </p>
-                    <div className="mt-2 pt-2 border-t border-slate-100">
-                      <p className="text-[11px] text-[#64748B]">
-                        Settlement QRIS ({q.totalPaidCount} trx)
-                      </p>
-                      <p className="text-base font-extrabold text-[#C22026]">
-                        {formatRupiah(q.totalPaidAmount)}
-                      </p>
+                    <div className="mt-2 pt-2 border-t border-slate-100 space-y-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-[11px] font-bold text-[#163F5B]">
+                          Hari dipilih ({q.dailyPaidCount ?? 0} trx)
+                        </p>
+                        <p className="text-base font-extrabold text-[#C22026]">
+                          {formatRupiah(q.dailyPaidAmount ?? 0)}
+                        </p>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2 text-[11px] text-[#64748B]">
+                        <span>Total Akumulasi ({q.totalPaidCount} trx)</span>
+                        <span className="font-bold text-[#163F5B]">
+                          {formatRupiah(q.totalPaidAmount)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>

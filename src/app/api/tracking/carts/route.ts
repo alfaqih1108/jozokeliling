@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
+import { getWibDayBounds } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,9 @@ export async function GET(request: Request) {
   const selectedCartId = searchParams.get("cartId") || "";
   const dateParam = searchParams.get("date");
 
-  const startOfDay = dateParam ? new Date(dateParam) : new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-  const endOfDay = new Date(startOfDay);
-  endOfDay.setHours(23, 59, 59, 999);
+  const { startUtc: startOfDay, endUtc: endOfDay } = getWibDayBounds(
+    dateParam || undefined
+  );
 
   const [carts, openShifts, todaysPaidOrders] = await Promise.all([
     prisma.cart.findMany({

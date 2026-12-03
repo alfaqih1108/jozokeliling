@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { injectQrisAmount } from "@/lib/qris";
-import { getOperationalDateWib } from "@/lib/format";
+import { getOperationalDateWib, getWibDayBounds } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -17,13 +17,12 @@ export async function GET() {
     return NextResponse.json({ orders: [] });
   }
 
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const { startUtc: startOfDay, endUtc: endOfDay } = getWibDayBounds();
 
   const orders = await prisma.order.findMany({
     where: {
       driverProfileId: driverProfile.id,
-      createdAt: { gte: startOfDay },
+      createdAt: { gte: startOfDay, lte: endOfDay },
     },
     include: {
       items: true,
@@ -174,10 +173,8 @@ export async function POST(request: Request) {
 
     const now = new Date();
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const orderNumber = `JLG-${now
-      .toISOString()
-      .slice(2, 10)
-      .replace(/-/g, "")}-${randomSuffix}`;
+    const wibCompactDate = getOperationalDateWib(now).slice(2).replace(/-/g, "");
+    const orderNumber = `JLG-${wibCompactDate}-${randomSuffix}`;
 
     const isCash = paymentMethod === "CASH";
     const cartId = driverProfile.cart?.id || openShift.cartId;
