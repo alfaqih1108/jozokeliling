@@ -4,8 +4,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Role {
@@ -40,6 +41,8 @@ model User {
   shifts             Shift[]
   locationLogs       LocationLog[]
   auditLogs          AuditLog[]
+
+  @@index([roleId])
 }
 
 model Cart {
@@ -124,6 +127,8 @@ model CartDailyStock {
 
   @@unique([stockDate, cartId, productId, variantKey])
   @@index([stockDate, cartId])
+  @@index([cartId])
+  @@index([productId])
 }
 
 model Shift {
@@ -140,6 +145,9 @@ model Shift {
   status              String        @default("OPEN") // OPEN, CLOSED
   orders              Order[]
   locationLogs        LocationLog[]
+
+  @@index([driverUserId])
+  @@index([cartId])
 }
 
 model Order {
@@ -164,6 +172,10 @@ model Order {
   paidAt             DateTime?
   createdAt          DateTime      @default(now())
   items              OrderItem[]
+
+  @@index([shiftId])
+  @@index([driverProfileId])
+  @@index([qrisProfileId])
 }
 
 model OrderItem {
@@ -177,6 +189,9 @@ model OrderItem {
   quantity            Int
   unitPrice           Int
   lineTotal           Int
+
+  @@index([orderId])
+  @@index([productId])
 }
 
 model LocationLog {
@@ -196,6 +211,7 @@ model LocationLog {
 
   @@index([cartId, recordedAt])
   @@index([userId, recordedAt])
+  @@index([shiftId])
 }
 
 model CaptchaChallenge {
@@ -215,4 +231,6 @@ model AuditLog {
   targetId    String?
   details     String?
   createdAt   DateTime @default(now())
+
+  @@index([actorUserId])
 }

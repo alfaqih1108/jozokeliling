@@ -1,33 +1,21 @@
-import fs from "node:fs";
-import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
-function ensureServerlessSqliteReady(): string | undefined {
-  const envUrl = process.env.DATABASE_URL;
-  if (process.env.VERCEL === "1" && (!envUrl || envUrl.startsWith("file:/tmp/"))) {
-    const targetPath = "/tmp/jozo-keliling.db";
-    if (!fs.existsSync(targetPath)) {
-      const candidates = [
-        path.join(process.cwd(), "prisma", "seed-template.db"),
-        path.join(process.cwd(), "seed-template.db"),
-      ];
-      for (const src of candidates) {
-        if (fs.existsSync(src)) {
-          fs.copyFileSync(src, targetPath);
-          break;
-        }
-      }
-    }
-    return `file:${targetPath}`;
+function resolveDatabaseUrl(): string | undefined {
+  const raw = process.env.DATABASE_URL;
+  if (!raw) return undefined;
+  // Ensure pgbouncer=true when using Supabase Transaction Pooler (port 6543)
+  if (raw.includes(":6543/") && !raw.includes("pgbouncer=true")) {
+    const separator = raw.includes("?") ? "&" : "?";
+    return `${raw}${separator}pgbouncer=true`;
   }
-  return envUrl;
+  return raw;
 }
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-const resolvedUrl = ensureServerlessSqliteReady();
+const resolvedUrl = resolveDatabaseUrl();
 
 export const prisma =
   globalForPrisma.prisma ??
