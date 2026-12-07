@@ -42,6 +42,7 @@ model User {
   shifts             Shift[]
   locationLogs       LocationLog[]
   auditLogs          AuditLog[]
+  inventoryMovements InventoryMovement[]
 
   @@index([roleId])
 }
@@ -233,5 +234,82 @@ model AuditLog {
   details     String?
   createdAt   DateTime @default(now())
 
+  @@index([actorUserId])
+}
+
+model InventoryItem {
+  id                  String              @id @default(cuid())
+  sku                 String              @unique
+  name                String
+  category            String              // BAHAN_BAKU, KEMASAN, PERALATAN_ASET, LAINNYA
+  unit                String              // kg, gram, liter, ml, pcs, pack, box, unit
+  currentStock        Float               @default(0)
+  minStock            Float               @default(0)
+  estimatedDailyUsage Float?
+  hasExpiry           Boolean             @default(true)
+  storageLocation     String?
+  assetCondition      String?             // BAIK, PERLU_SERVIS, RUSAK (for PERALATAN_ASET)
+  notes               String?
+  isActive            Boolean             @default(true)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  batches             InventoryBatch[]
+  movements           InventoryMovement[]
+
+  @@index([category])
+  @@index([isActive])
+}
+
+model InventoryBatch {
+  id                 String              @id @default(cuid())
+  itemId             String
+  item               InventoryItem       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  batchCode          String
+  supplierName       String?
+  initialQty         Float
+  remainingQty       Float
+  unitCost           Float?
+  purchasePriceTotal Float?
+  receivedAt         DateTime            @default(now())
+  expiryDate         DateTime?
+  notes              String?
+  createdByName      String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  movements          InventoryMovement[]
+
+  @@index([itemId, remainingQty])
+  @@index([itemId, expiryDate])
+  @@index([expiryDate])
+}
+
+model InventoryMovement {
+  id                  String          @id @default(cuid())
+  itemId              String
+  item                InventoryItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  batchId             String?
+  batch               InventoryBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  movementType        String          // IN, OUT_USAGE, OUT_WASTE, ADJUSTMENT
+  quantity            Float
+  signedChange        Float
+  stockBefore         Float
+  stockAfter          Float
+  occurredAt          DateTime        @default(now())
+  supplierName        String?
+  purchasePriceTotal  Float?
+  expiryDate          DateTime?
+  usagePurpose        String?
+  recipientName       String?
+  batchAllocationJson String?
+  notes               String?
+  actorUserId         String?
+  actorUser           User?           @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorName           String
+  createdAt           DateTime        @default(now())
+
+  @@index([itemId, occurredAt])
+  @@index([movementType, occurredAt])
+  @@index([occurredAt])
+  @@index([batchId])
   @@index([actorUserId])
 }

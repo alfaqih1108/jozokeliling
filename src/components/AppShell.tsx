@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Truck,
   Users,
+  Warehouse,
   X,
 } from "lucide-react";
 import { JozoLogo } from "./JozoLogo";
@@ -104,6 +105,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "Stok",
     icon: PackageCheck,
     permission: PERMISSIONS.STOCK_MANAGE,
+  },
+  {
+    href: "/admin/inventory",
+    label: "Gudang, Supplier & Aset",
+    shortLabel: "Gudang",
+    icon: Warehouse,
+    permission: PERMISSIONS.INVENTORY_MANAGE,
   },
 ];
 

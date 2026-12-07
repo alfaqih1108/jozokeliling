@@ -9,6 +9,7 @@ export const PERMISSIONS = {
   FINANCE_VIEW: "finance:view",
   PRODUCTS_MANAGE: "products:manage",
   STOCK_MANAGE: "stock:manage",
+  INVENTORY_MANAGE: "inventory:manage",
   USERS_MANAGE: "users:manage",
   AUDIT_VIEW: "audit:view",
 } as const;
@@ -71,6 +72,11 @@ export const PERMISSION_CATALOG: {
     description: "Mengisi dan memantau kuota stok harian per gerobak & varian",
   },
   {
+    key: PERMISSIONS.INVENTORY_MANAGE,
+    label: "Gudang Pusat, PO Supplier & Aset",
+    description: "Mencatat barang masuk supplier, batch ED, pemakaian stok gudang, & aset",
+  },
+  {
     key: PERMISSIONS.USERS_MANAGE,
     label: "Manajemen Akun Penuh (Super Admin)",
     description: "Mengelola seluruh akun termasuk level C-Level/Admin",
@@ -119,6 +125,9 @@ export function getDefaultHomeRoute(roleCode: string, permissions: string[]): st
   }
   if (roleCode === "KITCHEN" || permissions.includes(PERMISSIONS.STOCK_MANAGE)) {
     return "/admin/stock";
+  }
+  if (permissions.includes(PERMISSIONS.INVENTORY_MANAGE)) {
+    return "/admin/inventory";
   }
   if (permissions.includes(PERMISSIONS.TRACKING_VIEW)) {
     return "/dashboard/tracking";
