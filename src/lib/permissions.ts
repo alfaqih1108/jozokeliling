@@ -10,6 +10,7 @@ export const PERMISSIONS = {
   PRODUCTS_MANAGE: "products:manage",
   STOCK_MANAGE: "stock:manage",
   INVENTORY_MANAGE: "inventory:manage",
+  PROFIT_MANAGE: "profit:manage",
   USERS_MANAGE: "users:manage",
   AUDIT_VIEW: "audit:view",
 } as const;
@@ -77,6 +78,11 @@ export const PERMISSION_CATALOG: {
     description: "Mencatat barang masuk supplier, batch ED, pemakaian stok gudang, & aset",
   },
   {
+    key: PERMISSIONS.PROFIT_MANAGE,
+    label: "HPP Produk & Analisa Profit",
+    description: "Menyusun rincian komponen HPP tiap menu dan melihat laporan Gross Profit",
+  },
+  {
     key: PERMISSIONS.USERS_MANAGE,
     label: "Manajemen Akun Penuh (Super Admin)",
     description: "Mengelola seluruh akun termasuk level C-Level/Admin",
@@ -122,6 +128,9 @@ export function getDefaultHomeRoute(roleCode: string, permissions: string[]): st
   }
   if (roleCode === "FINANCE" || permissions.includes(PERMISSIONS.QRIS_MANAGE)) {
     return "/finance/qris";
+  }
+  if (permissions.includes(PERMISSIONS.PROFIT_MANAGE)) {
+    return "/finance/profit";
   }
   if (roleCode === "KITCHEN" || permissions.includes(PERMISSIONS.STOCK_MANAGE)) {
     return "/admin/stock";

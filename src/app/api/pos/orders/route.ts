@@ -88,7 +88,7 @@ export async function POST(request: Request) {
     const productIds = [...new Set(rawItems.map((i) => i.productId))];
     const dbProducts = await prisma.product.findMany({
       where: { id: { in: productIds } },
-      select: { id: true, name: true, price: true, isAvailable: true },
+      select: { id: true, name: true, price: true, totalHpp: true, isAvailable: true },
     });
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
 
@@ -110,6 +110,8 @@ export async function POST(request: Request) {
       }
       const qty = Math.max(1, Math.round(Number(item.quantity)));
       const lineTotal = prod.price * qty;
+      const unitHpp = prod.totalHpp ?? 0;
+      const lineHpp = unitHpp * qty;
       subtotal += lineTotal;
 
       const parsedVariantKey =
@@ -131,6 +133,8 @@ export async function POST(request: Request) {
         quantity: qty,
         unitPrice: prod.price,
         lineTotal,
+        unitHppSnapshot: unitHpp,
+        lineHppSnapshot: lineHpp,
       };
     });
 

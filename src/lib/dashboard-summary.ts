@@ -6,11 +6,15 @@ import {
   getWibHour,
 } from "@/lib/format";
 
-export async function computeDashboardSummary(range: string = "7d") {
+export async function computeDashboardSummary(
+  range: string = "7d",
+  options?: { includeProfit?: boolean }
+) {
+  const includeProfit = Boolean(options?.includeProfit);
   const periodDays = range === "today" ? 1 : range === "30d" ? 30 : 7;
   const { startUtc, endUtc, todayStartUtc, dateKeys } = getWibDateWindow(periodDays);
 
-  const [orders, drivers, openShifts] = await Promise.all([
+  const [orders, drivers, openShifts, productHpps] = await Promise.all([
     prisma.order.findMany({
       where: {
         paymentStatus: "PAID",
@@ -26,9 +30,12 @@ export async function computeDashboardSummary(range: string = "7d") {
         qrisProfileId: true,
         items: {
           select: {
+            productId: true,
             quantity: true,
             lineTotal: true,
             productNameSnapshot: true,
+            unitHppSnapshot: true,
+            lineHppSnapshot: true,
           },
         },
       },
@@ -49,11 +56,21 @@ export async function computeDashboardSummary(range: string = "7d") {
       where: { status: "OPEN" },
       select: { driverUserId: true },
     }),
+    includeProfit
+      ? prisma.product.findMany({
+          select: { id: true, totalHpp: true },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const fallbackHppByProduct = new Map(
+    productHpps.map((p) => [p.id, p.totalHpp])
+  );
 
   const activeShiftUserIds = new Set(openShifts.map((s) => s.driverUserId));
 
   let totalRevenue = 0;
+  let totalHpp = 0;
   let qrisRevenue = 0;
   let cashRevenue = 0;
   let qrisCount = 0;
@@ -161,6 +178,18 @@ export async function computeDashboardSummary(range: string = "7d") {
     hourlyMap.set(hr, hrEntry);
 
     for (const item of order.items) {
+      if (includeProfit) {
+        const unitHpp =
+          item.unitHppSnapshot !== null && item.unitHppSnapshot !== undefined
+            ? item.unitHppSnapshot
+            : fallbackHppByProduct.get(item.productId) ?? 0;
+        const lineHpp =
+          item.lineHppSnapshot !== null && item.lineHppSnapshot !== undefined
+            ? item.lineHppSnapshot
+            : unitHpp * item.quantity;
+        totalHpp += lineHpp;
+      }
+
       const pEntry = productMap.get(item.productNameSnapshot) ?? {
         name: item.productNameSnapshot,
         qty: 0,
@@ -230,6 +259,18 @@ export async function computeDashboardSummary(range: string = "7d") {
       };
     });
 
+  const grossProfit = totalRevenue - totalHpp;
+  const profitSummary = includeProfit
+    ? {
+        totalHpp,
+        grossProfit,
+        marginPercent:
+          totalRevenue > 0
+            ? Math.round((grossProfit / totalRevenue) * 1000) / 10
+            : 0,
+      }
+    : null;
+
   return {
     periodDays,
     kpis: {
@@ -243,6 +284,7 @@ export async function computeDashboardSummary(range: string = "7d") {
       cashCount,
       activeDriversCount: activeShiftUserIds.size,
       totalDriversCount: drivers.length,
+      profitSummary,
     },
     dailyTrend,
     peakHours,

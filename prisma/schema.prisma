@@ -103,14 +103,31 @@ model Product {
   category     String
   description  String?
   price        Int
+  totalHpp     Int               @default(0)
+  hppUpdatedAt DateTime?
   imageUrl     String
-  variantsJson String           @default("{\"temps\":[\"Ice\",\"Hot\"],\"sugars\":[\"Normal\",\"Less Sugar\"]}")
-  isAvailable  Boolean          @default(true)
-  sortOrder    Int              @default(0)
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  variantsJson String            @default("{\"temps\":[\"Ice\",\"Hot\"],\"sugars\":[\"Normal\",\"Less Sugar\"]}")
+  isAvailable  Boolean           @default(true)
+  sortOrder    Int               @default(0)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
   orderItems   OrderItem[]
   dailyStocks  CartDailyStock[]
+  costItems    ProductCostItem[]
+}
+
+model ProductCostItem {
+  id         String   @id @default(cuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  itemName   String
+  specNote   String?
+  costAmount Int      @default(0)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([productId, sortOrder])
 }
 
 model CartDailyStock {
@@ -178,6 +195,7 @@ model Order {
   @@index([shiftId])
   @@index([driverProfileId])
   @@index([qrisProfileId])
+  @@index([paymentStatus, createdAt])
 }
 
 model OrderItem {
@@ -191,6 +209,8 @@ model OrderItem {
   quantity            Int
   unitPrice           Int
   lineTotal           Int
+  unitHppSnapshot     Int?
+  lineHppSnapshot     Int?
 
   @@index([orderId])
   @@index([productId])

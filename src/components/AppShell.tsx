@@ -14,6 +14,7 @@ import {
   QrCode,
   ShieldCheck,
   ShoppingBag,
+  TrendingUp,
   Truck,
   Users,
   Warehouse,
@@ -91,6 +92,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "QRIS",
     icon: QrCode,
     permission: PERMISSIONS.QRIS_MANAGE,
+  },
+  {
+    href: "/finance/profit",
+    label: "HPP & Analisa Profit",
+    shortLabel: "Profit",
+    icon: TrendingUp,
+    permission: PERMISSIONS.PROFIT_MANAGE,
   },
   {
     href: "/admin/products",

@@ -37,6 +37,11 @@ interface DashboardSummary {
     cashCount: number;
     activeDriversCount: number;
     totalDriversCount: number;
+    profitSummary?: {
+      totalHpp: number;
+      grossProfit: number;
+      marginPercent: number;
+    } | null;
   };
   dailyTrend: { date: string; qris: number; cash: number; total: number; orders: number }[];
   peakHours: { hour: string; revenue: number; orders: number }[];
@@ -245,6 +250,45 @@ export function SalesDashboardClient({
           </p>
         </div>
       </div>
+
+      {/* Protected Gross Profit Strip (Owner / Authorized Role Only) */}
+      {kpis?.profitSummary ? (
+        <div className="rounded-2xl border-2 border-emerald-700/30 bg-gradient-to-r from-emerald-50/90 via-white to-[#F7F4ED] p-4 sm:px-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                Estimasi Gross Profit (Omzet − HPP Produk)
+              </span>
+              <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                Margin {kpis.profitSummary.marginPercent}%
+              </span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span className="text-2xl font-extrabold text-emerald-800">
+                {formatRupiah(kpis.profitSummary.grossProfit)}
+              </span>
+              <span className="text-xs text-[#64748B]">
+                Omzet{" "}
+                <strong className="text-[#163F5B]">
+                  {formatRupiah(kpis.totalRevenue)}
+                </strong>{" "}
+                − Total HPP{" "}
+                <strong className="text-[#C22026]">
+                  {formatRupiah(kpis.profitSummary.totalHpp)}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          <Link
+            href="/finance/profit"
+            className="min-h-[40px] px-4 rounded-xl bg-[#163F5B] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 hover:bg-[#113147] transition w-fit"
+          >
+            <TrendingUp className="w-4 h-4" />
+            <span>Rincian HPP & Analisa Profit</span>
+          </Link>
+        </div>
+      ) : null}
 
       {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
