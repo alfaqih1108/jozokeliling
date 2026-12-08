@@ -16,7 +16,7 @@ import {
   Calendar,
   CheckCircle2,
   Coffee,
-  Download,
+  FileSpreadsheet,
   Pencil,
   Plus,
   RefreshCw,
@@ -56,6 +56,7 @@ export function ProfitAnalyticsClient({
     "ANALYTICS"
   );
   const [loading, setLoading] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   // Period controls
   const [mode, setMode] = useState<ProfitPeriodMode>(initialData.period.mode);
@@ -253,75 +254,45 @@ export function ProfitAnalyticsClient({
     }
   }
 
-  function exportProfitCsv() {
-    const headers = [
-      "Bagian",
-      "Nama / Tanggal",
-      "Kategori / Gerobak",
-      "Qty Terjual",
-      "Omzet (Rp)",
-      "Total HPP (Rp)",
-      "Gross Profit (Rp)",
-      "Margin (%)",
-    ];
+  async function exportProfitExcel() {
+    setExportingExcel(true);
+    setFeedback(null);
+    try {
+      const qs = new URLSearchParams({ mode: data.period.mode });
+      if (data.period.mode === "month") qs.set("month", data.period.monthKey);
+      if (data.period.mode === "custom") {
+        qs.set("from", data.period.fromDate);
+        qs.set("to", data.period.toDate);
+      }
 
-    const rows: string[][] = [
-      [
-        "RINGKASAN PERIODE",
-        data.period.label,
-        `${data.period.fromDate} s/d ${data.period.toDate}`,
-        String(data.kpis.totalItemsSold),
-        String(data.kpis.totalRevenue),
-        String(data.kpis.totalHpp),
-        String(data.kpis.grossProfit),
-        String(data.kpis.marginPercent),
-      ],
-      ...data.dailyTrend.map((d) => [
-        "TREN HARIAN",
-        d.dateKey,
-        `${d.orders} transaksi`,
-        String(d.qty),
-        String(d.revenue),
-        String(d.hpp),
-        String(d.profit),
-        String(d.marginPct),
-      ]),
-      ...data.productBreakdown.map((p) => [
-        "PER PRODUK",
-        p.productName,
-        p.category,
-        String(p.qtySold),
-        String(p.revenue),
-        String(p.totalHpp),
-        String(p.grossProfit),
-        String(p.marginPct),
-      ]),
-      ...data.driverBreakdown.map((drv) => [
-        "PER DRIVER",
-        `${drv.fullName} (${drv.driverCode})`,
-        drv.cartCode,
-        String(drv.qtySold),
-        String(drv.revenue),
-        String(drv.totalHpp),
-        String(drv.grossProfit),
-        String(drv.marginPct),
-      ]),
-    ];
+      const res = await fetch(`/api/profit/export?${qs.toString()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setFeedback({
+          type: "error",
+          message:
+            errJson.error || "Gagal mengekspor laporan Excel (.xlsx).",
+        });
+        return;
+      }
 
-    const esc = (val: string) => `"${val.replace(/"/g, '""')}"`;
-    const csv =
-      "\uFEFF" +
-      [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join(
-        "\n"
-      );
-
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Laporan_Profit_JOZO_${data.period.fromDate}_${data.period.toDate}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Laporan_Profit_HPP_JOZO_${data.period.fromDate}_sd_${data.period.toDate}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Terjadi kendala jaringan saat mengunduh file Excel.",
+      });
+    } finally {
+      setExportingExcel(false);
+    }
   }
 
   const productCategories = useMemo(() => {
@@ -409,11 +380,12 @@ export function ProfitAnalyticsClient({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={exportProfitCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+              onClick={() => void exportProfitExcel()}
+              disabled={exportingExcel}
+              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-emerald-700 bg-emerald-50 px-3.5 py-2 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 transition cursor-pointer"
             >
-              <Download className="h-4 w-4" />
-              Ekspor CSV Profit
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+              {exportingExcel ? "Menyiapkan Excel..." : "Ekspor Excel Profit (.xlsx)"}
             </button>
             <button
               type="button"
