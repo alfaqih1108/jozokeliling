@@ -4,6 +4,17 @@ import { verifyDokuWebhookSignature } from "@/lib/doku-snap";
 
 export const dynamic = "force-dynamic";
 
+export async function GET() {
+  return NextResponse.json(
+    { responseCode: "2005200", responseMessage: "JOZO DOKU Webhook Ready" },
+    { status: 200 }
+  );
+}
+
+export async function HEAD() {
+  return new NextResponse(null, { status: 200 });
+}
+
 export async function POST(request: Request) {
   let rawBody = "";
   try {
@@ -42,6 +53,13 @@ export async function POST(request: Request) {
     const paidTimeRaw = payload.paidTime ? String(payload.paidTime) : null;
 
     if (!partnerRef && !dokuRef) {
+      // Allow empty/health-check ping from DOKU dashboard when saving Notify URL
+      if (!rawBody || rawBody.trim() === "" || rawBody.trim() === "{}") {
+        return NextResponse.json(
+          { responseCode: "2005200", responseMessage: "Successful" },
+          { status: 200 }
+        );
+      }
       return NextResponse.json(
         { responseCode: "4005202", responseMessage: "Missing Reference Number" },
         { status: 400 }
