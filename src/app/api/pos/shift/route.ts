@@ -69,12 +69,30 @@ export async function POST(request: Request) {
         return NextResponse.json({ shift: existing });
       }
 
-      const openingCash = Number(body.openingCash ?? 0);
+      if (
+        body.openingCash === undefined ||
+        body.openingCash === null ||
+        String(body.openingCash).trim() === ""
+      ) {
+        return NextResponse.json(
+          { error: "Modal kas awal wajib diisi manual sebelum memulai shift." },
+          { status: 400 }
+        );
+      }
+
+      const openingCash = Number(body.openingCash);
+      if (!Number.isFinite(openingCash) || openingCash < 0) {
+        return NextResponse.json(
+          { error: "Nominal kas awal tidak valid." },
+          { status: 400 }
+        );
+      }
+
       const shift = await prisma.shift.create({
         data: {
           driverUserId: auth.session.userId,
           cartId: auth.session.driverProfile?.cart?.id ?? null,
-          openingCash: Number.isNaN(openingCash) ? 0 : Math.round(openingCash),
+          openingCash: Math.round(openingCash),
           status: "OPEN",
         },
         include: { cart: true },

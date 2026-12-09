@@ -153,7 +153,7 @@ export function DriverPosClient({
   } | null>(null);
 
   // Shift modals
-  const [openingCashInput, setOpeningCashInput] = useState("100000");
+  const [openingCashInput, setOpeningCashInput] = useState("");
   const [closingModalOpen, setClosingModalOpen] = useState(false);
   const [closingCashInput, setClosingCashInput] = useState("");
   const [closingNotes, setClosingNotes] = useState("");
@@ -209,7 +209,7 @@ export function DriverPosClient({
       const shouldGreet = sessionStorage.getItem("jozo_driver_greeting");
       if (shouldGreet === "1" && session.role.code === "DRIVER") {
         sessionStorage.removeItem("jozo_driver_greeting");
-        setWelcomeModalOpen(true);
+        queueMicrotask(() => setWelcomeModalOpen(true));
       }
     } catch {
       // ignore storage restrictions
@@ -445,6 +445,13 @@ export function DriverPosClient({
 
   async function handleOpenShift(e: React.FormEvent) {
     e.preventDefault();
+    const rawOpening = openingCashInput.trim();
+    const parsedOpening = Number(rawOpening);
+    if (!rawOpening || !Number.isFinite(parsedOpening) || parsedOpening < 0) {
+      setErrorMsg("Modal kas awal wajib diisi manual (minimal Rp 0).");
+      return;
+    }
+
     setShiftLoading(true);
     setErrorMsg(null);
     try {
@@ -453,7 +460,7 @@ export function DriverPosClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "OPEN",
-          openingCash: Number(openingCashInput) || 0,
+          openingCash: Math.round(parsedOpening),
           lat: lastCoord?.lat,
           lng: lastCoord?.lng,
         }),
@@ -485,6 +492,9 @@ export function DriverPosClient({
       });
       if (res.ok) {
         setClosingModalOpen(false);
+        setOpeningCashInput("");
+        setClosingCashInput("");
+        setClosingNotes("");
         setCart([]);
         await loadPosData();
       }
@@ -1020,10 +1030,11 @@ export function DriverPosClient({
                 </label>
                 <input
                   type="number"
+                  required
                   min={0}
-                  step={10000}
                   value={openingCashInput}
                   onChange={(e) => setOpeningCashInput(e.target.value)}
+                  placeholder="Ketik nominal kas awal (Rp)"
                   className="w-full min-h-[50px] px-4 rounded-xl border-2 border-slate-300 bg-white font-extrabold text-lg text-[#163F5B]"
                 />
               </div>
@@ -1504,14 +1515,31 @@ export function DriverPosClient({
                 </strong>
               </div>
               <div className="flex justify-between">
-                <span>Total Tunai:</span>
+                <span>Total Penjualan Tunai (Cash):</span>
                 <strong className="text-[#163F5B]">
                   {formatRupiah(shift.cashTotal)}
                 </strong>
               </div>
+              <div className="flex justify-between">
+                <span>Kas Awal Shift:</span>
+                <strong className="text-[#163F5B]">
+                  {formatRupiah(shift.openingCash)}
+                </strong>
+              </div>
               <div className="flex justify-between border-t border-slate-300 pt-1.5 text-sm">
-                <span className="font-bold">Grand Total Shift:</span>
+                <span className="font-extrabold text-[#163F5B]">
+                  Tunai yang Harus Disetor:
+                </span>
                 <strong className="text-[#C22026]">
+                  {formatRupiah(shift.openingCash + shift.cashTotal)}
+                </strong>
+              </div>
+              <p className="text-[11px] text-[#64748B]">
+                (Total Transaksi Cash + Kas Awal saat mulai shift)
+              </p>
+              <div className="flex justify-between border-t border-dashed border-slate-300 pt-1.5 text-xs">
+                <span className="font-bold">Grand Total Penjualan Shift:</span>
+                <strong className="text-[#163F5B]">
                   {formatRupiah(shift.grandTotal)}
                 </strong>
               </div>
@@ -1525,9 +1553,10 @@ export function DriverPosClient({
                 <input
                   type="number"
                   required
+                  min={0}
                   value={closingCashInput}
                   onChange={(e) => setClosingCashInput(e.target.value)}
-                  placeholder={String(shift.openingCash + shift.cashTotal)}
+                  placeholder="Ketik jumlah uang tunai fisik yang disetor"
                   className="w-full min-h-[48px] px-3.5 rounded-xl border-2 border-slate-300 font-bold"
                 />
               </div>
