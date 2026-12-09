@@ -91,6 +91,8 @@ interface ActiveQrisPayment {
   label: string;
   nmid: string | null;
   qrDataUrl: string;
+  qrisProvider?: "DOKU_SNAP" | "STATIC_LOCAL";
+  expiresAt?: string | null;
 }
 
 export interface InitialPosBundle {
@@ -503,6 +505,51 @@ export function DriverPosClient({
     }
   }
 
+  // Auto-validate DOKU QRIS Dinamis payment status every 3s (webhook + query fallback)
+  const [checkingDokuStatus, setCheckingDokuStatus] = useState(false);
+
+  const checkQrisGatewayNow = useCallback(
+    async (withGatewayQuery: boolean) => {
+      if (!activeQris) return;
+      try {
+        if (withGatewayQuery) setCheckingDokuStatus(true);
+        const res = await fetch(
+          `/api/pos/orders/${activeQris.orderId}/qris-status${
+            withGatewayQuery ? "?checkGateway=1" : ""
+          }`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const statusJson = await res.json();
+        if (statusJson.paymentStatus === "PAID") {
+          setPaidReceipt({
+            orderNumber: activeQris.orderNumber,
+            totalAmount: activeQris.totalAmount,
+            paymentMethod: "QRIS",
+            qrisLabel: activeQris.label,
+          });
+          setActiveQris(null);
+          setCart([]);
+          await loadPosData();
+        }
+      } finally {
+        if (withGatewayQuery) setCheckingDokuStatus(false);
+      }
+    },
+    [activeQris, loadPosData]
+  );
+
+  useEffect(() => {
+    if (!activeQris || activeQris.qrisProvider !== "DOKU_SNAP") return;
+    let tick = 0;
+    const timer = setInterval(() => {
+      tick += 1;
+      // Poll DB every 3s (instant after webhook), and query DOKU API directly every 9s as fallback
+      void checkQrisGatewayNow(tick % 3 === 0);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [activeQris, checkQrisGatewayNow]);
+
   async function handleCheckout() {
     if (cart.length === 0 || submittingOrder) return;
     setErrorMsg(null);
@@ -548,6 +595,8 @@ export function DriverPosClient({
           label: data.qrisDisplay.label,
           nmid: data.qrisDisplay.nmid,
           qrDataUrl: data.qrisDisplay.qrDataUrl,
+          qrisProvider: data.qrisDisplay.qrisProvider || "STATIC_LOCAL",
+          expiresAt: data.qrisDisplay.expiresAt || null,
         });
       } else {
         setCart([]);
@@ -873,18 +922,39 @@ export function DriverPosClient({
 
           {/* Tombol Aksi Kasir di Luar Kotak Utama */}
           <div className="w-full space-y-2.5">
-            <button
-              onClick={handleConfirmQrisPaid}
-              disabled={submittingOrder}
-              className="w-full min-h-[54px] rounded-2xl bg-emerald-600 text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(5,150,105,0.25)] hover:bg-emerald-700 active:scale-[0.98] transition-all cursor-pointer"
-            >
-              <CheckCircle2 className="w-5 h-5" />
-              <span>
-                {submittingOrder
-                  ? "Menyimpan..."
-                  : "Pembayaran Masuk / Lunas"}
-              </span>
-            </button>
+            {activeQris.qrisProvider === "DOKU_SNAP" ? (
+              <div className="space-y-2">
+                <div className="w-full rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-4 py-2.5 text-center text-xs font-extrabold text-emerald-800 flex items-center justify-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-600 animate-pulse" />
+                  Menunggu Pembayaran Pelanggan (Auto-Validasi DOKU Aktif)
+                </div>
+                <button
+                  onClick={() => void checkQrisGatewayNow(true)}
+                  disabled={checkingDokuStatus || submittingOrder}
+                  className="w-full min-h-[50px] rounded-2xl bg-emerald-600 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(5,150,105,0.25)] hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-60 transition-all cursor-pointer"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  <span>
+                    {checkingDokuStatus
+                      ? "Mengecek ke DOKU..."
+                      : "Cek Status Pembayaran DOKU"}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={handleConfirmQrisPaid}
+                disabled={submittingOrder}
+                className="w-full min-h-[54px] rounded-2xl bg-emerald-600 text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(5,150,105,0.25)] hover:bg-emerald-700 active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                <span>
+                  {submittingOrder
+                    ? "Menyimpan..."
+                    : "Pembayaran Masuk / Lunas"}
+                </span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <button

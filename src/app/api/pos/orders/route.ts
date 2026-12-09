@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS } from "@/lib/permissions";
 import { injectQrisAmount } from "@/lib/qris";
 import { getOperationalDateWib, getWibDayBounds } from "@/lib/format";
+import { generateDokuDynamicQris, isDokuSnapConfigured } from "@/lib/doku-snap";
 
 export const dynamic = "force-dynamic";
 
@@ -138,34 +139,64 @@ export async function POST(request: Request) {
       };
     });
 
+    const now = new Date();
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    const wibCompactDate = getOperationalDateWib(now).slice(2).replace(/-/g, "");
+    const orderNumber = `JLG-${wibCompactDate}-${randomSuffix}`;
+
     const totalAmount = subtotal;
     let dynamicQrisPayload: string | null = null;
     let qrisImageDataUrl: string | null = null;
     let qrisProfileId: string | null = null;
+    let qrisProvider: "DOKU_SNAP" | "STATIC_LOCAL" = "STATIC_LOCAL";
+    let dokuReferenceNo: string | null = null;
+    let dokuPartnerRefNo: string | null = null;
+    let dokuExpiresAt: Date | null = null;
+    let paymentGatewayRaw: string | null = null;
 
     if (paymentMethod === "QRIS") {
       const qris = driverProfile.qrisProfile;
-      if (!qris || !qris.isActive) {
-        return NextResponse.json(
-          {
-            error:
-              "Driver belum memiliki QRIS aktif yang tertaut. Hubungi Finance/Admin untuk pairing 1 Driver = 1 QRIS.",
-          },
-          { status: 400 }
-        );
-      }
+      qrisProfileId = qris?.id ?? null;
 
-      qrisProfileId = qris.id;
-
-      if (qris.mode === "EMVCO_PAYLOAD" && qris.qrisStaticPayload) {
-        dynamicQrisPayload = injectQrisAmount(qris.qrisStaticPayload, totalAmount);
+      if (isDokuSnapConfigured()) {
+        const dokuQr = await generateDokuDynamicQris({
+          partnerReferenceNo: orderNumber,
+          amountIdr: totalAmount,
+          terminalId: driverProfile.cart?.cartCode || driverProfile.driverCode,
+          validityMinutes: 15,
+        });
+        qrisProvider = "DOKU_SNAP";
+        dynamicQrisPayload = dokuQr.qrContent;
+        dokuReferenceNo = dokuQr.referenceNo || null;
+        dokuPartnerRefNo = dokuQr.partnerReferenceNo;
+        dokuExpiresAt = dokuQr.expiryTime ? new Date(dokuQr.expiryTime) : null;
+        paymentGatewayRaw = JSON.stringify(dokuQr.raw);
         qrisImageDataUrl = await QRCode.toDataURL(dynamicQrisPayload, {
           width: 640,
           margin: 1,
           color: { dark: "#000000", light: "#FFFFFF" },
         });
-      } else if (qris.qrisImageUrl) {
-        qrisImageDataUrl = qris.qrisImageUrl;
+      } else {
+        if (!qris || !qris.isActive) {
+          return NextResponse.json(
+            {
+              error:
+                "Driver belum memiliki QRIS aktif yang tertaut. Hubungi Finance/Admin untuk pairing 1 Driver = 1 QRIS.",
+            },
+            { status: 400 }
+          );
+        }
+
+        if (qris.mode === "EMVCO_PAYLOAD" && qris.qrisStaticPayload) {
+          dynamicQrisPayload = injectQrisAmount(qris.qrisStaticPayload, totalAmount);
+          qrisImageDataUrl = await QRCode.toDataURL(dynamicQrisPayload, {
+            width: 640,
+            margin: 1,
+            color: { dark: "#000000", light: "#FFFFFF" },
+          });
+        } else if (qris.qrisImageUrl) {
+          qrisImageDataUrl = qris.qrisImageUrl;
+        }
       }
     } else if (paymentMethod === "CASH") {
       if (cashReceived === null || cashReceived < totalAmount) {
@@ -175,11 +206,6 @@ export async function POST(request: Request) {
         );
       }
     }
-
-    const now = new Date();
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const wibCompactDate = getOperationalDateWib(now).slice(2).replace(/-/g, "");
-    const orderNumber = `JLG-${wibCompactDate}-${randomSuffix}`;
 
     const isCash = paymentMethod === "CASH";
     const cartId = driverProfile.cart?.id || openShift.cartId;
@@ -249,6 +275,11 @@ export async function POST(request: Request) {
           paymentMethod,
           paymentStatus: isCash ? "PAID" : "PENDING",
           dynamicQrisPayload,
+          qrisProvider,
+          dokuReferenceNo,
+          dokuPartnerRefNo,
+          dokuExpiresAt,
+          paymentGatewayRaw,
           cashReceived: isCash ? cashReceived : null,
           cashChange: isCash && cashReceived !== null ? cashReceived - totalAmount : null,
           orderLat,
@@ -271,11 +302,18 @@ export async function POST(request: Request) {
         qrisDisplay:
           paymentMethod === "QRIS"
             ? {
-                label: driverProfile.qrisProfile?.label,
-                merchantName: driverProfile.qrisProfile?.merchantName,
-                nmid: driverProfile.qrisProfile?.nmid,
+                label:
+                  driverProfile.qrisProfile?.label ||
+                  driverProfile.cart?.cartCode ||
+                  "DOKU QRIS",
+                merchantName:
+                  driverProfile.qrisProfile?.merchantName ||
+                  "JOZO Coffee Roaster",
+                nmid: driverProfile.qrisProfile?.nmid || null,
                 qrDataUrl: qrisImageDataUrl,
                 payload: dynamicQrisPayload,
+                qrisProvider,
+                expiresAt: dokuExpiresAt ? dokuExpiresAt.toISOString() : null,
               }
             : null,
       },

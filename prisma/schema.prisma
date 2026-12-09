@@ -184,6 +184,11 @@ model Order {
   paymentMethod      String        // QRIS, CASH
   paymentStatus      String        @default("PENDING") // PENDING, PAID, CANCELLED
   dynamicQrisPayload String?
+  qrisProvider       String        @default("STATIC_LOCAL") // STATIC_LOCAL, DOKU_SNAP
+  dokuReferenceNo    String?
+  dokuPartnerRefNo   String?
+  dokuExpiresAt      DateTime?
+  paymentGatewayRaw  String?
   cashReceived       Int?
   cashChange         Int?
   orderLat           Float?
@@ -196,6 +201,7 @@ model Order {
   @@index([driverProfileId])
   @@index([qrisProfileId])
   @@index([paymentStatus, createdAt])
+  @@index([dokuReferenceNo])
 }
 
 model OrderItem {
