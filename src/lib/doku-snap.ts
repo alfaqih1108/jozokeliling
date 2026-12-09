@@ -195,7 +195,10 @@ export async function generateDokuDynamicQris(params: {
     requestBody.merchantId = config.merchantId;
   }
   if (params.terminalId) {
-    requestBody.terminalId = params.terminalId;
+    const cleanTerminal = params.terminalId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 16);
+    if (cleanTerminal.length >= 3) {
+      requestBody.terminalId = cleanTerminal;
+    }
   }
 
   const minifiedBody = JSON.stringify(requestBody);
