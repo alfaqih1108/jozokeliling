@@ -148,7 +148,7 @@ export function buildDokuSymmetricSignature(params: {
   return crypto
     .createHmac("sha512", params.secretKey)
     .update(stringToSign, "utf8")
-    .digest("hex");
+    .digest("base64");
 }
 
 /**
@@ -225,6 +225,7 @@ export async function generateDokuDynamicQris(params: {
 
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || !json.qrContent) {
+    console.error("DOKU qr-mpm-generate failed:", res.status, json);
     throw new Error(
       `DOKU Generate QRIS gagal (${res.status}): ${String(
         json.responseMessage || json.message || "qrContent kosong"
