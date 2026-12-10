@@ -187,8 +187,11 @@ export async function generateDokuDynamicQris(params: {
       value: `${Math.round(params.amountIdr)}.00`,
       currency: "IDR",
     },
-    feeType: "1",
     validityPeriod: expiryIso,
+    additionalInfo: {
+      postalCode: (process.env.DOKU_POSTAL_CODE || "12190").trim().slice(0, 5),
+      feeType: "1",
+    },
   };
 
   if (config.merchantId) {
