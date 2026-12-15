@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { PackageCheck, Save, Sparkles, Truck } from "lucide-react";
-import { formatRupiah, getOperationalDateWib } from "@/lib/format";
+import { Banknote, Clock, PackageCheck, Save, Sparkles, Truck } from "lucide-react";
+import { formatDateTimeId, formatRupiah, getOperationalDateWib } from "@/lib/format";
 
 interface CartOption {
   id: string;
@@ -35,12 +35,42 @@ interface StockRecord {
   updatedBy: string | null;
 }
 
+interface ShiftReturnProduct {
+  productId: string;
+  productName: string;
+  category: string;
+  variantKey: string;
+  initialQty: number;
+  soldQty: number;
+  returnedQty: number;
+}
+
+interface ShiftHistoryRow {
+  id: string;
+  status: string;
+  startedAt: string;
+  endedAt: string | null;
+  driverName: string;
+  cartCode: string;
+  openingCash: number;
+  cashTotal: number;
+  qrisTotal: number;
+  grandTotal: number;
+  expectedCashDeposit: number;
+  closingCashReported: number | null;
+  cashDifference: number | null;
+  paidOrdersCount: number;
+  notes: string | null;
+  returnedProducts: ShiftReturnProduct[];
+}
+
 export function StockAllocationClient() {
   const [stockDate, setStockDate] = useState(getOperationalDateWib());
   const [carts, setCarts] = useState<CartOption[]>([]);
   const [selectedCartId, setSelectedCartId] = useState("");
   const [products, setProducts] = useState<ProductWithVariants[]>([]);
   const [stocks, setStocks] = useState<StockRecord[]>([]);
+  const [shiftHistory, setShiftHistory] = useState<ShiftHistoryRow[]>([]);
   const [draftQty, setDraftQty] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -69,6 +99,7 @@ export function StockAllocationClient() {
         if (!cartVal && activeCartId) setSelectedCartId(activeCartId);
         setProducts(fetchedProducts);
         setStocks(fetchedStocks);
+        setShiftHistory(data.shiftHistory || []);
 
         const nextDraft: Record<string, number> = {};
         for (const s of fetchedStocks) {
@@ -98,6 +129,7 @@ export function StockAllocationClient() {
         if (!selectedCartId && activeCartId) setSelectedCartId(activeCartId);
         setProducts(fetchedProducts);
         setStocks(fetchedStocks);
+        setShiftHistory(data.shiftHistory || []);
 
         const nextDraft: Record<string, number> = {};
         for (const s of fetchedStocks) {
@@ -376,6 +408,204 @@ export function StockAllocationClient() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Riwayat Tutup Shift, Setoran Kas & Pengembalian Produk */}
+      {!loading && selectedCart && (
+        <div className="rounded-2xl border-2 border-[#163F5B]/25 bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-base font-extrabold text-[#163F5B] flex items-center gap-2">
+                <Banknote className="w-5 h-5 text-[#C22026]" />
+                Riwayat Tutup Shift, Setoran Kas &amp; Pengembalian Produk
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Rekapitulasi shift untuk{" "}
+                <strong className="text-[#163F5B]">
+                  {selectedCart.driverProfile?.user.fullName || selectedCart.cartCode}
+                </strong>{" "}
+                pada tanggal operasional <strong>{stockDate}</strong>.
+              </p>
+            </div>
+            <span className="rounded-full bg-[#F7F4ED] border border-[#163F5B]/20 px-3 py-1 text-xs font-extrabold text-[#163F5B]">
+              {shiftHistory.length} Shift Ditemukan
+            </span>
+          </div>
+
+          {shiftHistory.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-[#64748B]">
+              Tidak ada riwayat shift untuk gerobak ini pada tanggal{" "}
+              <strong>{stockDate}</strong>.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {shiftHistory.map((sh) => {
+                const totalReturnedQty = sh.returnedProducts.reduce(
+                  (sum, p) => sum + p.returnedQty,
+                  0
+                );
+                return (
+                  <div
+                    key={sh.id}
+                    className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 space-y-4"
+                  >
+                    {/* Header Shift */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-extrabold ${
+                            sh.status === "CLOSED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {sh.status === "CLOSED" ? "SHIFT DITUTUP" : "SHIFT AKTIF"}
+                        </span>
+                        <span className="font-bold text-[#163F5B]">
+                          {sh.driverName} ({sh.cartCode})
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[#64748B]">
+                          <Clock className="w-3.5 h-3.5" />
+                          Buka: {formatDateTimeId(sh.startedAt)} • Tutup:{" "}
+                          {sh.endedAt ? formatDateTimeId(sh.endedAt) : "Belum tutup"}
+                        </span>
+                      </div>
+                      <span className="text-xs font-bold text-[#64748B]">
+                        {sh.paidOrdersCount} Transaksi Lunas
+                      </span>
+                    </div>
+
+                    {/* Ringkasan Kas & Pembayaran */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                      <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-[#64748B]">
+                          Kas Awal
+                        </p>
+                        <p className="font-extrabold text-[#163F5B] mt-0.5">
+                          {formatRupiah(sh.openingCash)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-[#64748B]">
+                          Penjualan Tunai
+                        </p>
+                        <p className="font-extrabold text-[#163F5B] mt-0.5">
+                          {formatRupiah(sh.cashTotal)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-[#64748B]">
+                          Penjualan QRIS
+                        </p>
+                        <p className="font-extrabold text-[#163F5B] mt-0.5">
+                          {formatRupiah(sh.qrisTotal)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#F7F4ED] border border-[#163F5B]/20 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-[#64748B]">
+                          Wajib Disetor
+                        </p>
+                        <p className="font-extrabold text-[#163F5B] mt-0.5">
+                          {formatRupiah(sh.expectedCashDeposit)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-emerald-800">
+                          Kas Disetor Driver
+                        </p>
+                        <p className="font-extrabold text-emerald-800 mt-0.5">
+                          {sh.closingCashReported !== null
+                            ? formatRupiah(sh.closingCashReported)
+                            : "-"}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                        <p className="text-[10px] font-bold uppercase text-[#64748B]">
+                          Selisih Kas
+                        </p>
+                        <p
+                          className={`font-extrabold mt-0.5 ${
+                            sh.cashDifference === null
+                              ? "text-slate-500"
+                              : sh.cashDifference === 0
+                              ? "text-emerald-700"
+                              : "text-[#C22026]"
+                          }`}
+                        >
+                          {sh.cashDifference === null
+                            ? "-"
+                            : sh.cashDifference === 0
+                            ? "Sesuai (Rp 0)"
+                            : `${sh.cashDifference > 0 ? "+" : ""}${formatRupiah(
+                                sh.cashDifference
+                              )}`}
+                        </p>
+                      </div>
+                    </div>
+
+                    {sh.notes && (
+                      <p className="text-xs italic text-[#475569] bg-white rounded-lg border border-slate-200 px-3 py-2">
+                        Catatan Driver: &ldquo;{sh.notes}&rdquo;
+                      </p>
+                    )}
+
+                    {/* Daftar Produk yang Dikembalikan */}
+                    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                      <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                        <span className="text-xs font-extrabold uppercase text-[#163F5B]">
+                          Produk yang Dikembalikan Saat Tutup Shift
+                        </span>
+                        <span className="text-xs font-extrabold text-[#C22026]">
+                          Total Kembali: {totalReturnedQty} Item
+                        </span>
+                      </div>
+                      {sh.returnedProducts.length === 0 ? (
+                        <p className="p-3.5 text-xs text-[#64748B] italic">
+                          Tidak ada catatan stok produk untuk shift ini.
+                        </p>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="min-w-full divide-y divide-slate-200 text-xs">
+                            <thead className="bg-white text-[11px] font-bold uppercase text-[#64748B]">
+                              <tr>
+                                <th className="px-3.5 py-2 text-left">Menu Produk</th>
+                                <th className="px-3.5 py-2 text-center">Varian</th>
+                                <th className="px-3.5 py-2 text-right">Stok Awal</th>
+                                <th className="px-3.5 py-2 text-right">Terjual</th>
+                                <th className="px-3.5 py-2 text-right">Dikembalikan</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {sh.returnedProducts.map((rp, idx) => (
+                                <tr key={`${rp.productId}-${rp.variantKey}-${idx}`}>
+                                  <td className="px-3.5 py-2 font-bold text-[#0F293A]">
+                                    {rp.productName}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-center text-[#64748B]">
+                                    {rp.variantKey === "ALL" ? "Standar" : rp.variantKey}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-right font-semibold">
+                                    {rp.initialQty}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-right font-semibold text-[#163F5B]">
+                                    {rp.soldQty}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-right font-extrabold text-amber-800">
+                                    {rp.returnedQty}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

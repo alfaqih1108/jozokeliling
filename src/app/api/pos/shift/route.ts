@@ -136,6 +136,7 @@ export async function POST(request: Request) {
           ? Math.round(Number(body.closingCashReported))
           : null;
       const notes = body.notes ? String(body.notes).trim() : null;
+      const effectiveCartId = openShift.cartId || auth.session.driverProfile?.cart?.id || null;
 
       const result = await prisma.$transaction(async (tx) => {
         // Auto-cancel any unpaid PENDING QRIS orders on this shift and restore reserved stock
@@ -145,7 +146,7 @@ export async function POST(request: Request) {
         });
 
         for (const pending of pendingOrders) {
-          const cartId = pending.driverProfile.cartId || openShift.cartId;
+          const cartId = pending.driverProfile.cartId || effectiveCartId;
           const stockDate = getOperationalDateWib(pending.createdAt);
           if (cartId) {
             for (const item of pending.items) {
@@ -192,12 +193,53 @@ export async function POST(request: Request) {
           });
         }
 
+        // Snapshot remaining stock that must be returned at shift close
+        let returnedStockSnapshot: {
+          productId: string;
+          productName: string;
+          category: string;
+          variantKey: string;
+          initialQty: number;
+          soldQty: number;
+          returnedQty: number;
+        }[] = [];
+
+        if (effectiveCartId) {
+          const closeDateWib = getOperationalDateWib(new Date());
+          const startDateWib = getOperationalDateWib(openShift.startedAt);
+
+          let dailyRows = await tx.cartDailyStock.findMany({
+            where: { stockDate: closeDateWib, cartId: effectiveCartId },
+            include: { product: { select: { id: true, name: true, category: true, sortOrder: true } } },
+            orderBy: [{ product: { sortOrder: "asc" } }, { variantKey: "asc" }],
+          });
+
+          if (dailyRows.length === 0 && startDateWib !== closeDateWib) {
+            dailyRows = await tx.cartDailyStock.findMany({
+              where: { stockDate: startDateWib, cartId: effectiveCartId },
+              include: { product: { select: { id: true, name: true, category: true, sortOrder: true } } },
+              orderBy: [{ product: { sortOrder: "asc" } }, { variantKey: "asc" }],
+            });
+          }
+
+          returnedStockSnapshot = dailyRows.map((row) => ({
+            productId: row.productId,
+            productName: row.product.name,
+            category: row.product.category,
+            variantKey: row.variantKey,
+            initialQty: row.initialQty,
+            soldQty: Math.max(0, row.initialQty - row.remainingQty),
+            returnedQty: row.remainingQty,
+          }));
+        }
+
         const closed = await tx.shift.update({
           where: { id: openShift.id },
           data: {
             status: "CLOSED",
             endedAt: new Date(),
             closingCashReported,
+            returnedStockJson: JSON.stringify(returnedStockSnapshot),
             notes,
           },
         });

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { listProductsLean } from "@/lib/product-query";
 import { requireAuth, requirePermission } from "@/lib/api-auth";
 import { PERMISSIONS, hasPermission } from "@/lib/permissions";
-import { getOperationalDateWib, parseVariants } from "@/lib/format";
+import { getOperationalDateWib, getWibDayBounds, parseVariants } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +54,172 @@ export async function GET(request: Request) {
     }),
   ]);
 
+  let shiftHistory: {
+    id: string;
+    status: string;
+    startedAt: string;
+    endedAt: string | null;
+    driverName: string;
+    cartCode: string;
+    openingCash: number;
+    cashTotal: number;
+    qrisTotal: number;
+    grandTotal: number;
+    expectedCashDeposit: number;
+    closingCashReported: number | null;
+    cashDifference: number | null;
+    paidOrdersCount: number;
+    notes: string | null;
+    returnedProducts: {
+      productId: string;
+      productName: string;
+      category: string;
+      variantKey: string;
+      initialQty: number;
+      soldQty: number;
+      returnedQty: number;
+    }[];
+  }[] = [];
+
+  if (isManager) {
+    const targetCartId = effectiveCartId || carts[0]?.id || "";
+    if (targetCartId) {
+      const { startUtc, endUtc } = getWibDayBounds(stockDate);
+      const targetCart = carts.find((c) => c.id === targetCartId);
+      const targetDriverUserId = targetCart?.driverProfile?.userId;
+
+      const rawShifts = await prisma.shift.findMany({
+        where: {
+          AND: [
+            {
+              OR: [
+                { cartId: targetCartId },
+                ...(targetDriverUserId
+                  ? [{ cartId: null, driverUserId: targetDriverUserId }]
+                  : []),
+              ],
+            },
+            {
+              OR: [
+                { startedAt: { gte: startUtc, lte: endUtc } },
+                { endedAt: { gte: startUtc, lte: endUtc } },
+              ],
+            },
+          ],
+        },
+        include: {
+          driverUser: { select: { fullName: true } },
+          cart: { select: { cartCode: true } },
+        },
+        orderBy: { startedAt: "desc" },
+      });
+
+      const shiftIds = rawShifts.map((s) => s.id);
+      const orderAggs =
+        shiftIds.length > 0
+          ? await prisma.order.groupBy({
+              by: ["shiftId", "paymentMethod"],
+              where: {
+                shiftId: { in: shiftIds },
+                paymentStatus: "PAID",
+              },
+              _sum: { totalAmount: true },
+              _count: { _all: true },
+            })
+          : [];
+
+      const aggByShift = new Map<
+        string,
+        { qrisTotal: number; cashTotal: number; paidOrdersCount: number }
+      >();
+      for (const row of orderAggs) {
+        const cur = aggByShift.get(row.shiftId) || {
+          qrisTotal: 0,
+          cashTotal: 0,
+          paidOrdersCount: 0,
+        };
+        cur.paidOrdersCount += row._count._all;
+        if (row.paymentMethod === "QRIS") {
+          cur.qrisTotal += row._sum.totalAmount ?? 0;
+        } else {
+          cur.cashTotal += row._sum.totalAmount ?? 0;
+        }
+        aggByShift.set(row.shiftId, cur);
+      }
+
+      const productLookup = new Map(products.map((p) => [p.id, p]));
+      const cartDayStocks = stocks.filter((s) => s.cartId === targetCartId);
+
+      shiftHistory = rawShifts.map((s) => {
+        const agg = aggByShift.get(s.id) || {
+          qrisTotal: 0,
+          cashTotal: 0,
+          paidOrdersCount: 0,
+        };
+        const expectedCashDeposit = s.openingCash + agg.cashTotal;
+        const cashDifference =
+          s.closingCashReported !== null && s.closingCashReported !== undefined
+            ? s.closingCashReported - expectedCashDeposit
+            : null;
+
+        let returnedProducts: {
+          productId: string;
+          productName: string;
+          category: string;
+          variantKey: string;
+          initialQty: number;
+          soldQty: number;
+          returnedQty: number;
+        }[] = [];
+
+        if (s.returnedStockJson) {
+          try {
+            const parsed = JSON.parse(s.returnedStockJson);
+            if (Array.isArray(parsed)) {
+              returnedProducts = parsed;
+            }
+          } catch {
+            returnedProducts = [];
+          }
+        } else {
+          returnedProducts = cartDayStocks
+            .filter((st) => st.initialQty > 0 || st.remainingQty > 0)
+            .map((st) => {
+              const p = productLookup.get(st.productId);
+              return {
+                productId: st.productId,
+                productName: p?.name || "Menu",
+                category: p?.category || "-",
+                variantKey: st.variantKey,
+                initialQty: st.initialQty,
+                soldQty: Math.max(0, st.initialQty - st.remainingQty),
+                returnedQty: st.remainingQty,
+              };
+            });
+        }
+
+        return {
+          id: s.id,
+          status: s.status,
+          startedAt: s.startedAt.toISOString(),
+          endedAt: s.endedAt ? s.endedAt.toISOString() : null,
+          driverName: s.driverUser.fullName,
+          cartCode: s.cart?.cartCode || targetCart?.cartCode || "-",
+          openingCash: s.openingCash,
+          cashTotal: agg.cashTotal,
+          qrisTotal: agg.qrisTotal,
+          grandTotal: agg.qrisTotal + agg.cashTotal,
+          expectedCashDeposit,
+          closingCashReported: s.closingCashReported,
+          cashDifference,
+          paidOrdersCount: agg.paidOrdersCount,
+          notes: s.notes,
+          returnedProducts,
+        };
+      });
+    }
+  }
+
   return NextResponse.json({
     stockDate,
     carts,
@@ -62,6 +228,7 @@ export async function GET(request: Request) {
       parsedVariants: parseVariants(p.variantsJson),
     })),
     stocks,
+    shiftHistory,
   });
 }
 

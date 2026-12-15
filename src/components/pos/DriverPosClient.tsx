@@ -367,6 +367,29 @@ export function DriverPosClient({
     [stocks, getVariantAvailableQty]
   );
 
+  const closingReturnItems = useMemo(() => {
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    return stocks
+      .filter((s) => s.initialQty > 0 || s.remainingQty > 0)
+      .map((s) => {
+        const p = prodMap.get(s.productId);
+        return {
+          id: s.id,
+          productName: p?.name || "Menu",
+          variantKey: s.variantKey === "ALL" ? "Standar" : s.variantKey,
+          initialQty: s.initialQty,
+          soldQty: Math.max(0, s.initialQty - s.remainingQty),
+          remainingQty: s.remainingQty,
+        };
+      })
+      .sort((a, b) => a.productName.localeCompare(b.productName));
+  }, [stocks, products]);
+
+  const totalRemainingReturnQty = useMemo(
+    () => closingReturnItems.reduce((sum, item) => sum + item.remainingQty, 0),
+    [closingReturnItems]
+  );
+
   function openVariantSelector(product: ProductItem) {
     if (!product.isAvailable) return;
     const parsed = parseVariants(product.variantsJson);
@@ -1039,7 +1062,10 @@ export function DriverPosClient({
 
             {shift && (
               <button
-                onClick={() => setClosingModalOpen(true)}
+                onClick={() => {
+                  void loadPosData();
+                  setClosingModalOpen(true);
+                }}
                 className="min-h-[42px] px-3 rounded-xl bg-[#F7F4ED] border border-[#163F5B]/30 text-xs font-extrabold text-[#163F5B] cursor-pointer"
               >
                 Tutup Shift
@@ -1573,7 +1599,7 @@ export function DriverPosClient({
       {/* Close Shift Modal */}
       {closingModalOpen && shift && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F293A]/50 p-4">
-          <div className="w-full max-w-md bg-white border-2 border-[#163F5B] rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white border-2 border-[#163F5B] rounded-2xl p-6 space-y-4">
             <h3 className="text-lg font-extrabold text-[#163F5B]">
               Rekap & Tutup Shift
             </h3>
@@ -1613,6 +1639,54 @@ export function DriverPosClient({
                   {formatRupiah(shift.grandTotal)}
                 </strong>
               </div>
+            </div>
+
+            {/* Sisa Produk yang Wajib Dikembalikan */}
+            <div className="rounded-xl border border-[#163F5B]/20 bg-slate-50 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase text-[#163F5B]">
+                  Sisa Produk Wajib Dikembalikan
+                </span>
+                <span className="rounded-full bg-[#163F5B] px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                  Total: {totalRemainingReturnQty} Item
+                </span>
+              </div>
+
+              {closingReturnItems.length === 0 ? (
+                <p className="text-[11px] text-[#64748B] italic">
+                  Belum ada kuota stok harian yang tercatat untuk gerobak ini hari ini.
+                </p>
+              ) : (
+                <div className="max-h-44 overflow-y-auto divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                  {closingReturnItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#0F293A] truncate">
+                          {item.productName}{" "}
+                          <span className="text-[11px] font-semibold text-[#64748B]">
+                            ({item.variantKey})
+                          </span>
+                        </p>
+                        <p className="text-[10px] text-[#64748B]">
+                          Awal: {item.initialQty} • Terjual: {item.soldQty}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-extrabold ${
+                          item.remainingQty > 0
+                            ? "bg-amber-100 text-amber-900"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        Kembali: {item.remainingQty}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleCloseShift} className="space-y-3">

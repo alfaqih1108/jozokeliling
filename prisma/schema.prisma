@@ -160,6 +160,7 @@ model Shift {
   endedAt             DateTime?
   openingCash         Int           @default(0)
   closingCashReported Int?
+  returnedStockJson   String?
   notes               String?
   status              String        @default("OPEN") // OPEN, CLOSED
   orders              Order[]
