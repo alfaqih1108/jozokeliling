@@ -33,6 +33,7 @@ export async function listProductsLean(): Promise<LeanProductRow[]> {
       "isAvailable",
       "sortOrder"
     FROM "Product"
+    WHERE "isArchived" = false
     ORDER BY "sortOrder" ASC, "name" ASC
   `;
 }

@@ -221,6 +221,7 @@ export async function getProfitAnalyticsData(params?: {
           ELSE "imageUrl"
         END AS "imageUrl"
       FROM "Product"
+      WHERE "isArchived" = false
       ORDER BY "sortOrder" ASC, "name" ASC
     `,
     prisma.productCostItem.findMany({

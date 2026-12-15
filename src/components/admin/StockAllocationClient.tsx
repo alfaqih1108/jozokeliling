@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banknote, Clock, PackageCheck, Save, Sparkles, Truck } from "lucide-react";
 import { formatDateTimeId, formatRupiah, getOperationalDateWib } from "@/lib/format";
+import type { StockBundleData } from "@/lib/stock-query";
 
 interface CartOption {
   id: string;
@@ -64,15 +65,39 @@ interface ShiftHistoryRow {
   returnedProducts: ShiftReturnProduct[];
 }
 
-export function StockAllocationClient() {
-  const [stockDate, setStockDate] = useState(getOperationalDateWib());
-  const [carts, setCarts] = useState<CartOption[]>([]);
-  const [selectedCartId, setSelectedCartId] = useState("");
-  const [products, setProducts] = useState<ProductWithVariants[]>([]);
-  const [stocks, setStocks] = useState<StockRecord[]>([]);
-  const [shiftHistory, setShiftHistory] = useState<ShiftHistoryRow[]>([]);
-  const [draftQty, setDraftQty] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(true);
+export function StockAllocationClient({
+  initialBundle,
+}: {
+  initialBundle?: StockBundleData;
+} = {}) {
+  const defaultCartId = initialBundle?.carts[0]?.id || "";
+  const [stockDate, setStockDate] = useState(
+    initialBundle?.stockDate || getOperationalDateWib()
+  );
+  const [carts, setCarts] = useState<CartOption[]>(initialBundle?.carts ?? []);
+  const [selectedCartId, setSelectedCartId] = useState(defaultCartId);
+  const [products, setProducts] = useState<ProductWithVariants[]>(
+    initialBundle?.products ?? []
+  );
+  const [stocks, setStocks] = useState<StockRecord[]>(
+    initialBundle?.stocks ?? []
+  );
+  const [shiftHistory, setShiftHistory] = useState<ShiftHistoryRow[]>(
+    initialBundle?.shiftHistory ?? []
+  );
+  const [draftQty, setDraftQty] = useState<Record<string, number>>(() => {
+    const nextDraft: Record<string, number> = {};
+    if (initialBundle && defaultCartId) {
+      for (const s of initialBundle.stocks) {
+        if (s.cartId === defaultCartId) {
+          nextDraft[`${s.productId}__${s.variantKey}`] = s.initialQty;
+        }
+      }
+    }
+    return nextDraft;
+  });
+  const [loading, setLoading] = useState(!initialBundle);
+  const skipFirstFetchRef = useRef(Boolean(initialBundle));
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -116,7 +141,12 @@ export function StockAllocationClient() {
   );
 
   useEffect(() => {
+    if (skipFirstFetchRef.current) {
+      skipFirstFetchRef.current = false;
+      return;
+    }
     let active = true;
+    setLoading(true);
     fetchStockBundle(stockDate, selectedCartId)
       .then((data) => {
         if (!active) return;

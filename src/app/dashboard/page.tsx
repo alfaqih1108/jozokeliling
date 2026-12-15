@@ -7,14 +7,24 @@ import { requirePagePermission } from "@/lib/server-guards";
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const session = await requirePagePermission(PERMISSIONS.DASHBOARD_VIEW);
+  const [session, rawData] = await Promise.all([
+    requirePagePermission(PERMISSIONS.DASHBOARD_VIEW),
+    computeDashboardSummary("7d", { includeProfit: true }),
+  ]);
+
   const canViewProfit =
     session.role.code === "SUPER_ADMIN" ||
     hasPermission(session.role.permissions, PERMISSIONS.PROFIT_MANAGE);
 
-  const initialData = await computeDashboardSummary("7d", {
-    includeProfit: canViewProfit,
-  });
+  const initialData = canViewProfit
+    ? rawData
+    : {
+        ...rawData,
+        kpis: {
+          ...rawData.kpis,
+          profitSummary: null,
+        },
+      };
 
   return (
     <AppShell

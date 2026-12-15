@@ -89,15 +89,15 @@ export async function DELETE(
   const { id } = await context.params;
   const usedCount = await prisma.orderItem.count({ where: { productId: id } });
   if (usedCount > 0) {
-    // Archive by marking unavailable instead of breaking historical receipts
+    // Archive and hide from active menus while preserving historical order/HPP receipts
     await prisma.product.update({
       where: { id },
-      data: { isAvailable: false },
+      data: { isAvailable: false, isArchived: true },
     });
     return NextResponse.json({
       ok: true,
       archived: true,
-      message: "Menu pernah terjual sehingga dinonaktifkan agar histori struk tetap aman.",
+      message: "Menu berhasil dihapus dari daftar aktif (histori penjualan lama tetap aman).",
     });
   }
 
